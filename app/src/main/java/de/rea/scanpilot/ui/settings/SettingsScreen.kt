@@ -1,0 +1,152 @@
+package de.rea.scanpilot.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import de.rea.scanpilot.ai.AiAssistant
+import de.rea.scanpilot.container
+import de.rea.scanpilot.imaging.ScanFilter
+import de.rea.scanpilot.pdf.CompressionLevel
+import de.rea.scanpilot.pdf.PageSize
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
+    val settings = LocalContext.current.container.settings
+    val state by settings.state.collectAsState()
+    var keyInput by remember { mutableStateOf("") }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                title = { Text("Einstellungen") },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            Section("Scannen")
+            Text("Standardfilter für neue Dokumente", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
+            ScanFilter.entries.forEach { f ->
+                Choice(f.label, state.defaultFilter == f) { settings.update { it.copy(defaultFilter = f) } }
+            }
+            ListItem(
+                headlineContent = { Text("Text automatisch erkennen") },
+                supportingContent = { Text("Macht jeden Scan sofort durchsuchbar (läuft auf dem Gerät)") },
+                trailingContent = { Switch(checked = state.autoOcr, onCheckedChange = { v -> settings.update { it.copy(autoOcr = v) } }) },
+            )
+            HorizontalDivider()
+
+            Section("PDF")
+            Text("Seitenformat", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
+            PageSize.entries.forEach { s -> Choice(s.label, state.pageSize == s) { settings.update { it.copy(pageSize = s) } } }
+            Text("Standard-Dateigröße", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
+            CompressionLevel.entries.forEach { l -> Choice(l.label, state.compression == l) { settings.update { it.copy(compression = l) } } }
+            HorizontalDivider()
+
+            Section("Ausfüllen & Unterschreiben")
+            ListItem(
+                modifier = Modifier.clickable(onClick = onSignature),
+                leadingContent = { Icon(Icons.Default.Draw, null) },
+                headlineContent = { Text("Unterschrift verwalten") },
+                supportingContent = { Text("Unterschrift zeichnen, ersetzen oder löschen") },
+            )
+            HorizontalDivider()
+
+            Section("KI-Assistent")
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Zusammenfassungen und Fragen zu Dokumenten laufen über die Claude API (Modell ${AiAssistant.MODEL}). " +
+                        "Dabei wird nur der erkannte Text des jeweiligen Dokuments übertragen. " +
+                        "Den API-Schlüssel erhältst du in der Claude Console; er wird verschlüsselt auf dem Gerät gespeichert.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.hasApiKey) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("API-Schlüssel hinterlegt ✓", Modifier.weight(1f))
+                        OutlinedButton(onClick = { settings.setApiKey(null) }) { Text("Entfernen") }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text("Claude-API-Schlüssel") },
+                        placeholder = { Text("sk-ant-…") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(onClick = { settings.setApiKey(keyInput); keyInput = "" }, enabled = keyInput.isNotBlank()) {
+                        Text("Speichern")
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
+            Section("Über")
+            Text(
+                "ScanPilot 1.0 – alle Funktionen inklusive: Scannen mit Kantenerkennung, Texterkennung, durchsuchbare PDFs, " +
+                    "Kombinieren, Komprimieren, Passwortschutz, Word-Export, Ausfüllen & Unterschreiben, Visitenkarten und KI-Assistent. " +
+                    "Scans bleiben auf dem Gerät.",
+                Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label)
+    }
+}

@@ -1,0 +1,67 @@
+# ScanPilot – Dokumentenscanner mit OCR und KI für Android
+
+Eigenständig entwickelte Scanner-App mit dem Funktionsumfang von Adobe Scan inklusive der Premium-Funktionen.
+Es wurde **kein Code, kein Asset und keine Marke von Adobe** übernommen: Die Funktionen wurden aus der öffentlichen
+Produktbeschreibung abgeleitet und mit eigenem Code sowie Open-Source-Bibliotheken umgesetzt, ohne Abhängigkeit von Google-Diensten.
+Alle Funktionen sind ohne Abo enthalten.
+
+## Funktionen
+
+| Bereich | Adobe Scan (frei / Premium) | ScanPilot |
+| --- | --- | --- |
+| Scannen | Kantenerkennung, Auto-Aufnahme, Zuschnitt | eigene Kamera (CameraX) mit eigener Live-Kantenerkennung, Auto-Aufnahme nach Antippen bei ruhigem Bild, perspektivischer Entzerrung und Zuschnitt mit Eck- und Kantengriffen – auch nachträglich |
+| Modi | Dokument, Whiteboard, Buch, Ausweis, Visitenkarte | alle fünf; Buch teilt Doppelseiten, Ausweis setzt Vorder-/Rückseite in Originalgröße auf A4 |
+| Filter | Auto-Farbe, Graustufen, Whiteboard, Original …, Helligkeit/Kontrast | eigene Pipeline mit Vorschaubildern: Original, Auto-Farbe, Dokument (Schattenentfernung), Graustufen, Schwarzweiß (adaptiver Schwellwert), Whiteboard; Helligkeit und Kontrast je Seite |
+| Import | Fotos, PDFs | Fotos (Galerie), PDFs (werden gerendert und wie Scans bearbeitbar), „Teilen mit ScanPilot“ aus anderen Apps |
+| Texterkennung | OCR, durchsuchbare PDFs (Premium: höheres Limit) | Tesseract (Deutsch + Englisch) auf dem Gerät ohne Limit, unsichtbare Textebene im PDF, Volltextsuche über alle Dokumente, Text kopieren/korrigieren |
+| Seiten | Drehen, Sortieren, Löschen, Hinzufügen | ja, inkl. Pinch-Zoom |
+| Markieren & Retusche | Markup, Cleanup, Magic eraser (Premium) | Stift, Marker, Radierer in der Papierfarbe der Stelle (zerstörungsfrei als eigene Ebene) |
+| Text bearbeiten (Premium) | Text in Scans ändern | Zeile antippen, neuen Text eingeben: Original wird in Papierfarbe abgedeckt, neuer Text in Schriftfarbe und -größe gesetzt; Textebene, Suche und Exporte werden mit aktualisiert |
+| Ausfüllen & Unterschreiben | Fill & Sign | Text einfügen, Unterschrift zeichnen/speichern/platzieren |
+| Visitenkarte | Kontakt anlegen | Felder werden erkannt, vorab editierbar, Übergabe ans Adressbuch |
+| Kombinieren (Premium) | PDFs zusammenführen | Mehrfachauswahl → „Kombinieren“ |
+| Komprimieren (Premium) | PDF verkleinern | drei Stufen (Auflösung + JPEG-Qualität), Größe wird angezeigt |
+| Schützen (Premium) | Passwort | AES-256-Verschlüsselung |
+| Export (Premium) | Word, Excel, PowerPoint, JPEG | PDF, Word (.docx), Excel (.xlsx, Beträge als echte Zahlen), PowerPoint (.pptx, Seite als Folie, Text durchsuchbar dahinter), Text (.txt), JPG; Speichern unter (Downloads, Drive, OneDrive …), Drucken |
+| Ordner | Move | Ordner anlegen, umbenennen, auflösen; Dokumente verschieben und nach Ordner filtern |
+| QR-Codes | QR-Code-Scanner | QR-Modus in der Kamera, Links öffnen oder Inhalt kopieren (ZXing, offline) |
+| KI-Assistent (Add-on) | Zusammenfassen, Fragen | Claude API (eigener Schlüssel), Schnellaktionen, Streaming-Antworten |
+
+## Aufbau
+
+```text
+app/src/main/java/de/rea/scanpilot/
+├── data/        Dokumentmodell, JSON-Index, Repository (alle Dokument-Operationen), Einstellungen, Unterschrift
+├── imaging/     Kantenerkennung + Entzerrung, Filter, Beleuchtungskorrektur, Buch-/Ausweis-Modus, Bild-I/O
+├── ocr/         Tesseract-Texterkennung, Visitenkarten-Parser
+├── pdf/         PDF-Erzeugung mit Textebene/Komprimierung/Verschlüsselung (PDFBox), DOCX, PDF-Import, Druck
+├── ai/          KI-Assistent (Claude API)
+└── ui/          Jetpack-Compose-Oberfläche (Start, Scannen/Zuschneiden, Dokument, Seite, Editor, Text, KI, Unterschrift, Einstellungen)
+```
+
+Pro Seite werden gespeichert: Original, gefilterte Fassung, Anmerkungsebene (PNG) und die zusammengesetzte
+Endfassung. Filterwechsel und Drehen gehen dadurch nie zulasten der Bildqualität oder der Anmerkungen.
+
+## Bauen
+
+Voraussetzungen: JDK 17, Android SDK (Plattform 35). Dann:
+
+```sh
+./gradlew assembleRelease      # app/build/outputs/apk/release/app-<abi>-release.apk (+ universal)
+./gradlew testDebugUnitTest    # Unit-Tests
+```
+
+Das Release ist derzeit mit dem Debug-Schlüssel signiert. Für eine Veröffentlichung im Play Store eine eigene
+Signatur in `app/build.gradle.kts` eintragen.
+
+## Hinweise
+
+- **Keine Abhängigkeit von Google-Diensten:** kein Google Play Services, kein Firebase, kein ML Kit. Die App läuft
+  auch auf Geräten ohne Google (z. B. GrapheneOS, /e/OS, LineageOS ohne GApps). Kantenerkennung und Entzerrung sind
+  eigener Code; die Texterkennung nutzt Tesseract (Apache 2.0) mit den Sprachdaten `tessdata_fast` (Apache 2.0)
+  unter `app/src/main/assets/tessdata`. QR-Codes liest ZXing (Apache 2.0, reine Java-Bibliothek – trotz des
+  Paketnamens `com.google.zxing` kein Google-Dienst). Ansonsten nur AndroidX-Bibliotheken (Open Source).
+- Berechtigungen: Kamera (Scannen) und Internet (nur für den optionalen KI-Assistenten).
+- Der KI-Assistent ist optional. Er sendet den erkannten Text des geöffneten Dokuments an die Claude API von
+  Anthropic (Modell `claude-opus-5-5`); der API-Schlüssel liegt verschlüsselt auf dem Gerät.
+- Alle Scans bleiben lokal auf dem Gerät.

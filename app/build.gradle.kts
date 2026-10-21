@@ -1,0 +1,112 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "de.rea.scanpilot"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "de.rea.scanpilot"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Für eine Store-Veröffentlichung durch eine eigene Signatur ersetzen.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    // Ein APK je CPU-Architektur (spart ~15 MB an Tesseract-Bibliotheken) plus ein Universal-APK.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
+    packaging {
+        // Native Bibliotheken (Tesseract) komprimiert ablegen: kleineres APK für Download/Weitergabe.
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/INDEX.LIST",
+                "META-INF/*.kotlin_module",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                // Post-Quanten-Parameter von BouncyCastle; PDFBox nutzt sie nicht.
+                "org/bouncycastle/pqc/**",
+            )
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.navigation:navigation-compose:2.8.5")
+
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+
+    implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // Kamera (AndroidX, ohne Google-Play-Dienste); Kantenerkennung und Entzerrung sind eigener Code
+    implementation("androidx.camera:camera-camera2:1.5.2")
+    implementation("androidx.camera:camera-lifecycle:1.5.2")
+    implementation("androidx.camera:camera-view:1.5.2")
+
+    // Texterkennung: Tesseract (Apache 2.0), Sprachdaten liegen unter assets/tessdata
+    implementation("com.github.adaptech-cz.Tesseract4Android:tesseract4android-openmp:4.9.0")
+
+    // QR-Codes lesen: ZXing (Apache 2.0, reine Java-Bibliothek, keine Google-Dienste)
+    implementation("com.google.zxing:core:3.5.3")
+
+    // PDF-Erzeugung, Textebene, Verschlüsselung
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
+    // KI-Assistent
+    implementation("com.anthropic:anthropic-java:2.34.0")
+
+    implementation("androidx.security:security-crypto:1.0.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}
