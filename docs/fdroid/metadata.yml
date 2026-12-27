@@ -3,7 +3,7 @@ AntiFeatures:
     en-US: The optional AI assistant uses Anthropic's Claude API with the user's own key.
 Categories:
   - OCR
-License: TODO
+License: GPL-3.0-or-later
 SourceCode: https://github.com/rcdr11/ScanPilot
 IssueTracker: https://github.com/rcdr11/ScanPilot/issues
 

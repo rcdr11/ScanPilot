@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import de.rea.scanpilot.ai.AiAssistant
@@ -126,9 +127,23 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
                 Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodySmall,
             )
+            Text(
+                "© 2026 rcdr11 und Mitwirkende. Freie Software unter der GNU General Public License, Version 3 oder neuer, " +
+                    "ohne jede Gewährleistung. Du darfst die App unter den Bedingungen dieser Lizenz weitergeben und verändern.",
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val uriHandler = LocalUriHandler.current
+            ListItem(
+                modifier = Modifier.clickable { runCatching { uriHandler.openUri(PROJECT_URL) } },
+                headlineContent = { Text("Quellcode und Lizenz") },
+                supportingContent = { Text(PROJECT_URL) },
+            )
         }
     }
 }
+
+private const val PROJECT_URL = "https://github.com/rcdr11/ScanPilot"
 
 @Composable
 private fun Section(title: String) {

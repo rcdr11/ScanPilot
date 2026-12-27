@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "de.rea.scanpilot"
+        applicationId = "io.github.rcdr11.scanpilot"
         minSdk = 28
         targetSdk = 35
         versionCode = 1

@@ -57,6 +57,13 @@ Signatur beim Bauen und signiert mit einem eigenen Schlüssel.
 Für F-Droid entsteht mit `./gradlew assembleRelease -Pfdroid` ein einzelnes APK für alle Architekturen.
 Store-Texte und Icon liegen unter `fastlane/metadata/android`.
 
+## Lizenz
+
+ScanPilot steht unter der [GNU General Public License, Version 3 oder neuer](LICENSE) (GPL-3.0-or-later). Wer die App
+oder eine veränderte Fassung weitergibt, muss den Quellcode unter derselben Lizenz offenlegen, Änderungen kennzeichnen
+und den Hinweis auf dieses Ursprungsprojekt erhalten. Den genauen Wortlaut enthält [NOTICE.md](NOTICE.md), die Lizenzen
+der Bibliotheken stehen in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
 ## Hinweise
 
 - **Keine Abhängigkeit von Google-Diensten:** kein Google Play Services, kein Firebase, kein ML Kit. Die App läuft
