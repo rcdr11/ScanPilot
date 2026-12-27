@@ -13,7 +13,8 @@ internal object Illumination {
     fun normalize(src: Raster): IntArray {
         val w = src.w
         val h = src.h
-        val f = max(1, (min(w, h) / 420f).roundToInt())
+        // Lange, schmale Bons nicht in voller Auflösung schätzen
+        val f = max(1, max(min(w, h) / 420f, max(w, h) / 1300f).roundToInt())
         val sw = max(4, w / f)
         val sh = max(4, h / f)
         val small = src.resizeArea(sw, sh)
@@ -34,7 +35,7 @@ internal object Illumination {
             for (c in 0..2) light[c][i] = max(floor[c], coarse[c][i] * (1 - shade) + fine[c][i] * shade)
         }
         val out = IntArray(w * h)
-        java.util.stream.IntStream.range(0, h).parallel().forEach { y ->
+        forRows(h) { y ->
             val gy = ((y + 0.5f) * sh / h - 0.5f).coerceIn(0f, sh - 1f)
             val y0 = min(sh - 2, gy.toInt())
             val fy = gy - y0
@@ -101,20 +102,23 @@ internal object Illumination {
     /** Erst Maximum-, dann Minimumfilter mit Radius [r]. */
     private fun close(src: IntArray, w: Int, h: Int, r: Int) = extreme(extreme(src, w, h, r, true), w, h, r, false)
 
+    /** Gleitendes Maximum oder Minimum; der Aufwand hängt nicht vom Radius ab (van Herk). */
     private fun extreme(src: IntArray, w: Int, h: Int, r: Int, largest: Boolean): IntArray {
+        val sign = if (largest) 1 else -1
+        val size = 2 * r + 1
+        fun line(n: Int, get: (Int) -> Int, set: (Int, Int) -> Unit) {
+            // Blockweise laufende Maxima von links und von rechts; das Fenster ist das Maximum zweier Werte.
+            val len = (n + 2 * r + size - 1) / size * size
+            val a = IntArray(len) { val k = it - r; if (k in 0 until n) sign * get(k) else Int.MIN_VALUE }
+            val b = a.copyOf()
+            for (k in 1 until len) if (k % size != 0) a[k] = max(a[k], a[k - 1])
+            for (k in len - 2 downTo 0) if (k % size != size - 1) b[k] = max(b[k], b[k + 1])
+            for (k in 0 until n) set(k, sign * max(b[k], a[k + size - 1]))
+        }
         val tmp = IntArray(src.size)
         val out = IntArray(src.size)
-        val sign = if (largest) 1 else -1
-        for (y in 0 until h) for (x in 0 until w) {
-            var v = Int.MIN_VALUE
-            for (k in max(0, x - r)..min(w - 1, x + r)) v = max(v, sign * src[y * w + k])
-            tmp[y * w + x] = v
-        }
-        for (y in 0 until h) for (x in 0 until w) {
-            var v = Int.MIN_VALUE
-            for (k in max(0, y - r)..min(h - 1, y + r)) v = max(v, tmp[k * w + x])
-            out[y * w + x] = sign * v
-        }
+        forRows(h) { y -> line(w, { src[y * w + it] }) { x, v -> tmp[y * w + x] = v } }
+        forRows(w) { x -> line(h, { tmp[it * w + x] }) { y, v -> out[y * w + x] = v } }
         return out
     }
 

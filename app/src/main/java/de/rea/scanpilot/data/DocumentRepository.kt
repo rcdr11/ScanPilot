@@ -34,6 +34,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 
 class DocumentRepository(
     private val context: Context,
@@ -81,19 +82,29 @@ class DocumentRepository(
         return PageFlattener.Options(unbend = paper && settings.current.unbend, removeFingers = paper && settings.current.removeFingers)
     }
 
-    /** Liest beide Lagen probeweise; ohne klaren Unterschied bleibt die Seite, wie sie ist. */
-    private suspend fun isUpsideDown(pages: List<Raster>): Boolean = ocrMutex.withLock {
-        runCatching {
+    /**
+     * Liest einen Streifen aus der Seitenmitte in beiden Lagen; ohne klaren Unterschied bleibt die Seite, wie sie ist.
+     * Eigene Erkennung, damit das Speichern nicht auf die Texterkennung anderer Dokumente wartet.
+     */
+    private suspend fun isUpsideDown(pages: List<Raster>): Boolean {
+        val probe = OcrEngine(context, listOf("deu"))
+        return try {
             var upright = 0f
             var flipped = 0f
             for (page in pages) {
-                // Ein Streifen aus der Mitte genügt und spart Zeit.
-                val part = page.shrink(1600).let { p -> Raster(p.w, p.h / 3, p.px.copyOfRange(p.h / 3 * p.w, p.h / 3 * 2 * p.w)) }
-                upright += part.toBitmap().let { b -> ocr.readability(b).also { b.recycle() } }
-                flipped += part.rotated(180).toBitmap().let { b -> ocr.readability(b).also { b.recycle() } }
+                val small = page.shrink(1400)
+                val rows = small.h / 5
+                val strip = Raster(small.w, rows, small.px.copyOfRange(2 * rows * small.w, 3 * rows * small.w))
+                upright += strip.toBitmap().let { b -> probe.readability(b).also { b.recycle() } }
+                flipped += strip.rotated(180).toBitmap().let { b -> probe.readability(b).also { b.recycle() } }
+                if (abs(flipped - upright) > 40) break
             }
             flipped > upright * 1.2f + 5
-        }.getOrDefault(false)
+        } catch (e: IllegalStateException) {
+            false
+        } finally {
+            probe.close()
+        }
     }
 
     suspend fun importPdf(uri: Uri): String {

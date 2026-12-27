@@ -80,11 +80,15 @@ internal object LineStraightener {
     /** Je gerader die Zeilen liegen, desto schärfer trennen sich im Zeilenprofil dunkle und helle Reihen. */
     private fun lineEnergy(ink: IntArray, w: Int, h: Int, f: Field?): Float {
         val profile = FloatArray(h)
-        for (x in w / 40 until w - w / 40 step 2) for (y in 0 until h) {
-            val yy = if (f == null) y.toFloat() else (y + f.at(x / (w - 1f), y / (h - 1f)) * h).coerceIn(0f, h - 2f)
-            val y0 = min(h - 2, yy.toInt())
-            val t = yy - y0
-            profile[y] += ink[y0 * w + x] * (1 - t) + ink[(y0 + 1) * w + x] * t
+        forRows(h) { y ->
+            var s = 0f
+            for (x in w / 40 until w - w / 40 step 2) {
+                val yy = if (f == null) y.toFloat() else (y + f.at(x / (w - 1f), y / (h - 1f)) * h).coerceIn(0f, h - 2f)
+                val y0 = min(h - 2, yy.toInt())
+                val t = yy - y0
+                s += ink[y0 * w + x] * (1 - t) + ink[(y0 + 1) * w + x] * t
+            }
+            profile[y] = s
         }
         var e = 0f
         for (y in 1 until h) { val d = (profile[y] - profile[y - 1]) / w; e += d * d }

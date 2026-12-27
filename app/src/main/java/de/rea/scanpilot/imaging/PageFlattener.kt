@@ -384,7 +384,7 @@ object PageFlattener {
         val scale = from.w / v.srcW
         val hom = Homography.between(rect, full.map { Pt(it.x * scale, it.y * scale) })
         val out = IntArray(ow * oh)
-        java.util.stream.IntStream.range(0, oh).parallel().forEach { y ->
+        forRows(oh) { y ->
             for (x in 0 until ow) {
                 val a = x / (ow - 1f)
                 val fy = if (waves == null) y.toFloat() else (y + waves.at(a, y / (oh - 1f)) * oh).coerceIn(0f, oh - 1f)
@@ -449,7 +449,7 @@ object PageFlattener {
     internal fun blur(src: IntArray, w: Int, h: Int, r: Int): IntArray {
         val tmp = IntArray(src.size)
         val out = IntArray(src.size)
-        for (y in 0 until h) {
+        forRows(h) { y ->
             var s = 0
             for (x in -r..r) s += src[y * w + x.coerceIn(0, w - 1)]
             for (x in 0 until w) {
@@ -457,12 +457,15 @@ object PageFlattener {
                 s += src[y * w + min(w - 1, x + r + 1)] - src[y * w + max(0, x - r)]
             }
         }
-        for (x in 0 until w) {
-            var s = 0
-            for (y in -r..r) s += tmp[y.coerceIn(0, h - 1) * w + x]
-            for (y in 0 until h) {
-                out[y * w + x] = s / (2 * r + 1)
-                s += tmp[min(h - 1, y + r + 1) * w + x] - tmp[max(0, y - r) * w + x]
+        // Senkrecht zeilenweise summieren, das schont den Zwischenspeicher.
+        val sum = IntArray(w)
+        for (y in -r..r) for (x in 0 until w) sum[x] += tmp[y.coerceIn(0, h - 1) * w + x]
+        for (y in 0 until h) {
+            val add = min(h - 1, y + r + 1) * w
+            val drop = max(0, y - r) * w
+            for (x in 0 until w) {
+                out[y * w + x] = sum[x] / (2 * r + 1)
+                sum[x] += tmp[add + x] - tmp[drop + x]
             }
         }
         return out

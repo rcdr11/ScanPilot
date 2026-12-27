@@ -12,8 +12,11 @@ internal class EdgeCleaner private constructor(
     private val gw: Int, private val gh: Int, private val paper: Array<FloatArray>,
 ) {
     fun apply(page: Raster) {
-        for (y in 0 until page.h) {
+        val used = BooleanArray(h) { y -> (0 until w).any { alpha[y * w + it] > 0f } }
+        forRows(page.h) { y ->
             val v = y / (page.h - 1f)
+            val row = (v * (h - 1)).toInt()
+            if (!used[row] && !used[min(h - 1, row + 1)]) return@forRows
             for (x in 0 until page.w) {
                 val u = x / (page.w - 1f)
                 val a = bilinear(alpha, w, h, u * (w - 1), v * (h - 1))

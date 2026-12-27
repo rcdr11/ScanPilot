@@ -2,9 +2,13 @@ package de.rea.scanpilot.imaging
 
 import android.graphics.Bitmap
 import java.nio.ByteBuffer
+import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+/** Zeilen auf alle Kerne verteilt bearbeiten; [row] darf nur in seine eigene Zeile schreiben. */
+internal fun forRows(count: Int, row: (Int) -> Unit) = IntStream.range(0, count).parallel().forEach { row(it) }
 
 /** Farbbild als ARGB-Feld; Grundlage der Bildverarbeitung, damit sie ohne Android-Klassen testbar bleibt. */
 class Raster(val w: Int, val h: Int, val px: IntArray) {
@@ -40,10 +44,14 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
         return argb(r, g, bl)
     }
 
+    private val overview by lazy { shrink(OVERVIEW) }
+
     /** Flächentreu auf höchstens [maxSide] verkleinern (Mittelung statt Abtastung, damit nichts flimmert). */
     fun shrink(maxSide: Int): Raster {
         val longest = max(w, h)
         if (longest <= maxSide) return this
+        // Mehrere kleine Ansichten desselben Fotos entstehen aus einer gemeinsamen Zwischenstufe.
+        if (longest > OVERVIEW * 1.4f && maxSide < OVERVIEW * 0.75f) return overview.shrink(maxSide)
         val nw = max(1, (w.toLong() * maxSide / longest).toInt())
         val nh = max(1, (h.toLong() * maxSide / longest).toInt())
         return resizeArea(nw, nh)
@@ -59,7 +67,7 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
 
     fun resizeArea(nw: Int, nh: Int): Raster {
         val out = IntArray(nw * nh)
-        for (y in 0 until nh) {
+        forRows(nh) { y ->
             val y0 = (y.toLong() * h / nh).toInt()
             val y1 = max(y0 + 1, ((y + 1L) * h / nh).toInt())
             for (x in 0 until nw) {
@@ -85,6 +93,8 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
     }
 
     companion object {
+        private const val OVERVIEW = 1800
+
         /**
          * Kamera-Einzelbild (YUV 4:2:0) auf höchstens [maxSide] verkleinern und aufrecht drehen.
          * [rotation] ist die Drehung im Uhrzeigersinn, die das Bild aufrecht macht.
