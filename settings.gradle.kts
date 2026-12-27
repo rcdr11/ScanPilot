@@ -12,7 +12,7 @@ dependencyResolutionManagement {
         mavenCentral()
         // Nur für Tesseract4Android (Open-Source-OCR ohne Google-Dienste)
         maven("https://jitpack.io") {
-            content { includeGroup("com.github.adaptech-cz.Tesseract4Android") }
+            content { includeGroup("cz.adaptech.tesseract4android") }
         }
     }
 }

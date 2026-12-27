@@ -51,8 +51,11 @@ Voraussetzungen: JDK 17, Android SDK (Plattform 35). Dann:
 ./gradlew testDebugUnitTest    # Unit-Tests
 ```
 
-Das Release ist derzeit mit dem Debug-Schlüssel signiert. Für eine Veröffentlichung im Play Store eine eigene
-Signatur in `app/build.gradle.kts` eintragen.
+Das Release ist derzeit mit dem Debug-Schlüssel signiert, das reicht nur zum Ausprobieren. F-Droid entfernt diese
+Signatur beim Bauen und signiert mit einem eigenen Schlüssel.
+
+Für F-Droid entsteht mit `./gradlew assembleRelease -Pfdroid` ein einzelnes APK für alle Architekturen.
+Store-Texte und Icon liegen unter `fastlane/metadata/android`.
 
 ## Hinweise
 

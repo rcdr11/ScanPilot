@@ -1,0 +1,20 @@
+ScanPilot turns your phone camera into a document scanner. Scanning, text recognition and PDF creation run on the device, without an account and without Google services. The user interface is currently in German only.
+
+<b>Scanning</b>
+* Live edge detection, automatic capture, perspective correction and cropping
+* Modes for documents, whiteboards, books, ID cards and business cards
+* Colour, greyscale, black and white, and whiteboard filters
+* Import photos and PDFs, read QR codes
+
+<b>Text and PDF</b>
+* Text recognition with Tesseract (German and English)
+* Searchable PDFs and search across all documents
+* Merge, compress and password-protect PDFs
+* Export to PDF, Word, Excel, PowerPoint, text and JPG
+
+<b>Editing</b>
+* Rotate, reorder and delete pages
+* Annotate, add text, place a signature
+
+<b>Optional AI assistant</b>
+The AI assistant is inactive unless you enter your own API key for Anthropic's Claude API. If you do, you can ask questions about a document, and the recognised text of that document is sent to Anthropic. This is a non-free service. All other features work offline.

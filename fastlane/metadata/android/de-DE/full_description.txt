@@ -1,0 +1,20 @@
+ScanPilot macht aus der Handykamera einen Dokumentenscanner. Scannen, Texterkennung und PDF-Erstellung laufen auf dem Gerät, ohne Konto und ohne Google-Dienste.
+
+<b>Scannen</b>
+* Kantenerkennung im Kamerabild, automatische Aufnahme, Entzerrung und Zuschnitt
+* Modi für Dokument, Whiteboard, Buch, Ausweis und Visitenkarte
+* Filter für Farbe, Graustufen, Schwarzweiß und Whiteboard
+* Fotos und PDFs importieren, QR-Codes lesen
+
+<b>Text und PDF</b>
+* Texterkennung mit Tesseract (Deutsch und Englisch)
+* Durchsuchbare PDFs, Suche über alle Dokumente
+* PDFs zusammenführen, verkleinern und mit Passwort schützen
+* Export als PDF, Word, Excel, PowerPoint, Text und JPG
+
+<b>Bearbeiten</b>
+* Seiten drehen, sortieren und löschen
+* Markieren, Text einfügen, Unterschrift setzen
+
+<b>Optionaler KI-Assistent</b>
+Der KI-Assistent ist ohne eigenen API-Schlüssel inaktiv. Wer einen Schlüssel für die Claude API von Anthropic einträgt, kann Fragen zu einem Dokument stellen. Dann wird der erkannte Text dieses Dokuments an Anthropic gesendet. Dieser Dienst ist nicht frei. Alle anderen Funktionen arbeiten ohne Internet.

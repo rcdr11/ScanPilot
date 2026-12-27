@@ -1,0 +1,28 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: The optional AI assistant uses Anthropic's Claude API with the user's own key.
+Categories:
+  - OCR
+License: TODO
+SourceCode: https://github.com/rcdr11/ScanPilot
+IssueTracker: https://github.com/rcdr11/ScanPilot/issues
+
+AutoName: ScanPilot
+
+RepoType: git
+Repo: https://github.com/rcdr11/ScanPilot.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: TODO
+    subdir: app
+    gradle:
+      - yes
+    gradleprops:
+      - fdroid
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1

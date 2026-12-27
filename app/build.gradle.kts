@@ -16,6 +16,12 @@ android {
         versionName = "1.0.0"
     }
 
+    // Ohne den verschlüsselten Abhängigkeitsblock, den nur Google Play lesen kann. F-Droid meldet ihn als Fehler.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -36,9 +42,10 @@ android {
     }
 
     // Ein APK je CPU-Architektur (spart ~15 MB an Tesseract-Bibliotheken) plus ein Universal-APK.
+    // F-Droid erwartet genau ein APK pro Build: dort mit -Pfdroid bauen, dann entsteht nur ein APK für alle Architekturen.
     splits {
         abi {
-            isEnable = true
+            isEnable = !providers.gradleProperty("fdroid").isPresent
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = true
@@ -94,7 +101,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.5.2")
 
     // Texterkennung: Tesseract (Apache 2.0), Sprachdaten liegen unter assets/tessdata
-    implementation("com.github.adaptech-cz.Tesseract4Android:tesseract4android-openmp:4.9.0")
+    implementation("cz.adaptech.tesseract4android:tesseract4android-openmp:4.9.0")
 
     // QR-Codes lesen: ZXing (Apache 2.0, reine Java-Bibliothek, keine Google-Dienste)
     implementation("com.google.zxing:core:3.5.3")
