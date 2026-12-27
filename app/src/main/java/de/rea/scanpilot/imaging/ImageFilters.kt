@@ -91,27 +91,40 @@ object ImageFilters {
         return bitmap(px, w, h)
     }
 
-    /** Schatten/ungleichmäßige Beleuchtung entfernen, Farbe behalten, Kontrast anheben. */
+    /** Schatten/ungleichmäßige Beleuchtung entfernen, Farbe behalten, Papier weiß und Schrift kräftig machen. */
     private fun enhanced(src: Bitmap): Bitmap {
         val w = src.width
         val h = src.height
-        val px = normalizeIllumination(src)
+        val px = Illumination.normalize(Raster(src))
+        val lut = inkCurve(px)
         for (i in px.indices) {
             val c = px[i]
-            px[i] = rgb(
-                paperContrast((c shr 16) and 0xFF),
-                paperContrast((c shr 8) and 0xFF),
-                paperContrast(c and 0xFF),
-            )
+            px[i] = rgb(lut[(c shr 16) and 0xFF], lut[(c shr 8) and 0xFF], lut[c and 0xFF])
         }
         return bitmap(px, w, h)
+    }
+
+    /**
+     * Alles ab ~220 wird reines Papierweiß. Der Schwarzpunkt richtet sich nach der Schrift: Blasser Druck
+     * (Kassenbon, grauer Buchsatz) wird dadurch dunkler, kräftiger bleibt, wie er ist.
+     */
+    private fun inkCurve(px: IntArray): IntArray {
+        val hist = IntArray(256)
+        for (c in px) hist[luma(c)]++
+        var ink = 0
+        for (v in 0 until 190) ink += hist[v]
+        var black = 0
+        var seen = 0
+        while (black < 190 && seen + hist[black] < ink * 0.3f) { seen += hist[black]; black++ }
+        val low = if (ink < px.size / 2000) 35 else black.coerceIn(35, 115)
+        return IntArray(256) { ((it - low) * 255 / (220 - low)).coerceIn(0, 255) }
     }
 
     /** Hintergrund weiß, Markerfarben kräftig. */
     private fun whiteboard(src: Bitmap): Bitmap {
         val w = src.width
         val h = src.height
-        val px = normalizeIllumination(src)
+        val px = Illumination.normalize(Raster(src))
         for (i in px.indices) {
             val c = px[i]
             var r = (c shr 16) and 0xFF
@@ -131,7 +144,7 @@ object ImageFilters {
     private fun blackWhite(src: Bitmap): Bitmap {
         val w = src.width
         val h = src.height
-        val px = normalizeIllumination(src)
+        val px = Illumination.normalize(Raster(src))
         val lum = IntArray(px.size) { luma(px[it]) }
         // Integralbild; Überläufe sind unkritisch, da jede Fenstersumme in Int passt.
         val integral = IntArray((w + 1) * (h + 1))
@@ -160,72 +173,6 @@ object ImageFilters {
         return bitmap(px, w, h)
     }
 
-    /**
-     * Schätzt den Papierhintergrund (stark verkleinert, Schrift per Maximumfilter entfernt,
-     * weichgezeichnet) und teilt jedes Pixel dadurch. Ergebnis: gleichmäßig helles Papier.
-     */
-    private fun normalizeIllumination(src: Bitmap): IntArray {
-        val w = src.width
-        val h = src.height
-        val sw = max(4, w / 24)
-        val sh = max(4, h / 24)
-        val small = Bitmap.createScaledBitmap(src, sw, sh, true)
-        var sp = pixels(small)
-        small.recycle()
-        repeat(2) { sp = dilate(sp, sw, sh) }
-        sp = boxBlur(sp, sw, sh)
-        val bgSmall = bitmap(sp, sw, sh)
-        val bg = Bitmap.createScaledBitmap(bgSmall, w, h, true)
-        bgSmall.recycle()
-        val bgPx = pixels(bg)
-        bg.recycle()
-        val px = pixels(src)
-        for (i in px.indices) {
-            val c = px[i]
-            val b = bgPx[i]
-            px[i] = rgb(
-                divide((c shr 16) and 0xFF, (b shr 16) and 0xFF),
-                divide((c shr 8) and 0xFF, (b shr 8) and 0xFF),
-                divide(c and 0xFF, b and 0xFF),
-            )
-        }
-        return px
-    }
-
-    private fun divide(v: Int, bg: Int): Int = min(255, v * 255 / max(bg, 40))
-
-    private fun dilate(src: IntArray, w: Int, h: Int): IntArray {
-        val out = IntArray(src.size)
-        for (y in 0 until h) for (x in 0 until w) {
-            var r = 0; var g = 0; var b = 0
-            for (dy in -1..1) for (dx in -1..1) {
-                val xx = (x + dx).coerceIn(0, w - 1)
-                val yy = (y + dy).coerceIn(0, h - 1)
-                val c = src[yy * w + xx]
-                r = max(r, (c shr 16) and 0xFF)
-                g = max(g, (c shr 8) and 0xFF)
-                b = max(b, c and 0xFF)
-            }
-            out[y * w + x] = rgb(r, g, b)
-        }
-        return out
-    }
-
-    private fun boxBlur(src: IntArray, w: Int, h: Int, radius: Int = 2): IntArray {
-        val out = IntArray(src.size)
-        for (y in 0 until h) for (x in 0 until w) {
-            var r = 0; var g = 0; var b = 0; var n = 0
-            for (dy in -radius..radius) for (dx in -radius..radius) {
-                val xx = (x + dx).coerceIn(0, w - 1)
-                val yy = (y + dy).coerceIn(0, h - 1)
-                val c = src[yy * w + xx]
-                r += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF; n++
-            }
-            out[y * w + x] = rgb(r / n, g / n, b / n)
-        }
-        return out
-    }
-
     private fun levelsLut(hist: IntArray, total: Int): IntArray {
         val cut = (total * 0.005f).toInt()
         var low = 0
@@ -239,9 +186,6 @@ object ImageFilters {
     }
 
     private fun contrast(v: Int): Int = ((v - 28) * 255 / 210).coerceIn(0, 255)
-
-    /** Für Dokumente: alles ab ~220 wird reines Papierweiß, damit auch leichte Schattenreste verschwinden. */
-    private fun paperContrast(v: Int): Int = ((v - 35) * 255 / 185).coerceIn(0, 255)
 
     private fun saturate(r: Int, g: Int, b: Int, amount: Float): Int {
         val l = (r * 299 + g * 587 + b * 114) / 1000f

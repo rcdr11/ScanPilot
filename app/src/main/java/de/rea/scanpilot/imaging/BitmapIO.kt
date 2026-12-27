@@ -19,6 +19,9 @@ object BitmapIO {
     /** Obergrenze für gespeicherte Seiten: ~260 dpi auf A4, hält die Filter im Speicherrahmen. */
     const val MAX_SIDE = 3000
 
+    /** Fotos vor dem Zuschnitt: höher aufgelöst, weil das Blatt nur einen Teil davon füllt. */
+    const val PHOTO_SIDE = 4096
+
     fun decodeUri(context: Context, uri: Uri, maxSide: Int = MAX_SIDE): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->

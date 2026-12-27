@@ -16,6 +16,9 @@ data class AppSettings(
     val pageSize: PageSize = PageSize.A4,
     val compression: CompressionLevel = CompressionLevel.MEDIUM,
     val autoOcr: Boolean = true,
+    /** Gewölbte, geknickte Blätter und Buchseiten beim Zuschnitt glatt rechnen. */
+    val unbend: Boolean = true,
+    val removeFingers: Boolean = true,
     val hasApiKey: Boolean = false,
 )
 
@@ -49,6 +52,8 @@ class Settings(context: Context) {
             .putString("pageSize", next.pageSize.name)
             .putString("compression", next.compression.name)
             .putBoolean("autoOcr", next.autoOcr)
+            .putBoolean("unbend", next.unbend)
+            .putBoolean("removeFingers", next.removeFingers)
             .apply()
         _state.value = next.copy(hasApiKey = apiKey != null)
     }
@@ -58,6 +63,8 @@ class Settings(context: Context) {
         pageSize = enumOr(prefs.getString("pageSize", null), PageSize.A4),
         compression = enumOr(prefs.getString("compression", null), CompressionLevel.MEDIUM),
         autoOcr = prefs.getBoolean("autoOcr", true),
+        unbend = prefs.getBoolean("unbend", true),
+        removeFingers = prefs.getBoolean("removeFingers", true),
         hasApiKey = apiKey != null,
     )
 

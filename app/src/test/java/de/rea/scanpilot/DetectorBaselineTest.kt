@@ -3,6 +3,7 @@ package de.rea.scanpilot
 import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.Pt
 import de.rea.scanpilot.imaging.Quad
+import de.rea.scanpilot.imaging.Raster
 import org.junit.Test
 import kotlin.math.hypot
 import kotlin.random.Random
@@ -60,7 +61,7 @@ class DetectorBaselineTest {
                 fun j() = (rnd.nextFloat() - 0.5f) * 0.1f
                 val bottom = if (c.cut) 1.05f else 0.9f
                 val q = Quad(Pt(0.13f + j(), 0.1f + j()), Pt(0.87f + j(), 0.1f + j()), Pt(0.87f + j(), bottom + j() / 2), Pt(0.13f + j(), bottom + j() / 2))
-                val d = DocumentDetector.detectLuma(render(q, c, rnd), w, h)
+                val d = DocumentDetector.detect(Raster(w, h, render(q, c, rnd).let { g -> IntArray(g.size) { Raster.argb(g[it], g[it], g[it]) } }))
                 if (d != null) {
                     // Größter Eckfehler in Pixeln eines 3000x4000-Fotos
                     val e = q.points.zip(d.points).maxOf { (a, b) -> hypot((a.x - b.x) * 3000, (a.y - b.y) * 4000) }

@@ -1,6 +1,7 @@
 package de.rea.scanpilot.imaging
 
 import android.graphics.Bitmap
+import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -13,7 +14,7 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
         IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) },
     )
 
-    fun toBitmap(): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, w, 0, 0, w, h) }
+    fun toBitmap(): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, w, 0, 0, w, h) }
 
     /** Bilineare Abtastung; Koordinaten beziehen sich auf Pixelmitten. Außerhalb zählt der Randpixel. */
     fun sample(x: Float, y: Float): Int {
@@ -48,6 +49,14 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
         return resizeArea(nw, nh)
     }
 
+    /** Im Uhrzeigersinn um 90, 180 oder 270 Grad gedreht. */
+    fun rotated(degrees: Int): Raster = when (degrees) {
+        90 -> Raster(h, w, IntArray(w * h) { i -> px[(h - 1 - i % h) * w + i / h] })
+        180 -> Raster(w, h, IntArray(w * h) { px[w * h - 1 - it] })
+        270 -> Raster(h, w, IntArray(w * h) { i -> px[(i % h) * w + w - 1 - i / h] })
+        else -> this
+    }
+
     fun resizeArea(nw: Int, nh: Int): Raster {
         val out = IntArray(nw * nh)
         for (y in 0 until nh) {
@@ -70,7 +79,34 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
         return Raster(nw, nh, out)
     }
 
+    /** Eine Farbebene des Kamerabilds; [step] ist der Abstand benachbarter Werte in Byte. */
+    class Plane(val data: ByteBuffer, val rowStride: Int, val step: Int) {
+        operator fun get(x: Int, y: Int) = data.get(y * rowStride + x * step).toInt() and 0xFF
+    }
+
     companion object {
+        /**
+         * Kamera-Einzelbild (YUV 4:2:0) auf höchstens [maxSide] verkleinern und aufrecht drehen.
+         * [rotation] ist die Drehung im Uhrzeigersinn, die das Bild aufrecht macht.
+         */
+        fun fromCamera(y: Plane, u: Plane, v: Plane, width: Int, height: Int, rotation: Int, maxSide: Int): Raster {
+            val step = max(1, (max(width, height) + maxSide - 1) / maxSide)
+            val w = width / step
+            val h = height / step
+            return Raster(w, h, IntArray(w * h) { i ->
+                val px = i % w * step
+                val py = i / w * step
+                val l = y[px, py]
+                val cb = u[px / 2, py / 2] - 128
+                val cr = v[px / 2, py / 2] - 128
+                argb(
+                    (l + 1.402f * cr).toInt().coerceIn(0, 255),
+                    (l - 0.344f * cb - 0.714f * cr).toInt().coerceIn(0, 255),
+                    (l + 1.772f * cb).toInt().coerceIn(0, 255),
+                )
+            }).rotated(rotation)
+        }
+
         fun red(c: Int) = (c shr 16) and 0xFF
         fun green(c: Int) = (c shr 8) and 0xFF
         fun blue(c: Int) = c and 0xFF
@@ -95,8 +131,8 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
             val hi = max(r, max(g, b))
             val lo = min(r, min(g, b))
             if (r != hi || hi < 35 || (hi - lo) * 100 < hi * 20) return false
-            // Farbton: Abstand zu Rot höchstens etwa 26 Grad.
-            return abs(g - b) * 100 < (hi - lo) * 44
+            // Farbton: Abstand zu Rot höchstens etwa 24 Grad.
+            return abs(g - b) * 100 < (hi - lo) * 40
         }
     }
 }

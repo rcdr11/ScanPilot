@@ -10,19 +10,8 @@ import de.rea.scanpilot.data.ScanMode
 object ModeProcessor {
 
     fun process(mode: ScanMode, shots: List<Bitmap>): List<Bitmap> = when (mode) {
-        ScanMode.BOOK -> shots.flatMap { splitSpread(it) }
         ScanMode.ID_CARD -> shots.chunked(2).map { combineCard(it) }
         else -> shots
-    }
-
-    /** Doppelseite in linke und rechte Seite teilen (nur bei Querformat). */
-    private fun splitSpread(src: Bitmap): List<Bitmap> {
-        if (src.width <= src.height) return listOf(src)
-        val half = src.width / 2
-        val left = Bitmap.createBitmap(src, 0, 0, half, src.height)
-        val right = Bitmap.createBitmap(src, half, 0, src.width - half, src.height)
-        src.recycle()
-        return listOf(left, right)
     }
 
     /** Vorder- und Rückseite eines Ausweises in Originalgröße auf eine A4-Seite setzen. */

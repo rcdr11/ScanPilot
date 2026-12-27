@@ -3,6 +3,7 @@ package de.rea.scanpilot
 import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.Pt
 import de.rea.scanpilot.imaging.Quad
+import de.rea.scanpilot.imaging.Raster
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -95,6 +96,16 @@ class DocumentDetectorTest {
     fun roomWithoutDocumentIsIgnored() {
         val (luma, pw, ph) = photo("room.pgm")
         assertNull(DocumentDetector.detectLuma(luma, pw, ph))
+        assertNull(DocumentDetector.detect(Raster(pw, ph, IntArray(luma.size) { Raster.argb(luma[it], luma[it], luma[it]) })))
+    }
+
+    /** Heller Holztisch: gleiche Helligkeit wie das Papier, nur die Farbe unterscheidet beide. */
+    @Test
+    fun paperOnEquallyBrightWood() {
+        val q = Quad(Pt(0.18f, 0.12f), Pt(0.86f, 0.18f), Pt(0.80f, 0.90f), Pt(0.12f, 0.84f))
+        val gray = scene(q, background = 0)
+        val image = Raster(w, h, IntArray(w * h) { if (gray[it] < 20) Raster.argb(226, 200, 150) else Raster.argb(gray[it], gray[it], gray[it]).let { c -> if (Raster.red(c) > 200) Raster.argb(207, 204, 200) else c } })
+        assertClose(q, DocumentDetector.detect(image))
     }
 
     @Test
@@ -116,8 +127,10 @@ class DocumentDetectorTest {
                 }
                 bytes[sy * sensorW + sx] = upright[uy * w + ux].toByte()
             }
-            val found = DocumentDetector.detectYPlane(ByteBuffer.wrap(bytes), sensorW, sensorW, sensorH, rotation)
-            assertClose(q, found, 0.04f)
+            val y = Raster.Plane(ByteBuffer.wrap(bytes), sensorW, 1)
+            val neutral = Raster.Plane(ByteBuffer.wrap(ByteArray(sensorW * sensorH / 2) { 128.toByte() }), sensorW, 2)
+            val frame = Raster.fromCamera(y, neutral, neutral, sensorW, sensorH, rotation, DocumentDetector.WORK)
+            assertClose(q, DocumentDetector.detect(frame), 0.04f)
         }
     }
 }

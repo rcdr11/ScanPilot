@@ -5,10 +5,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import de.rea.scanpilot.imaging.BitmapIO
-import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.Quad
 import de.rea.scanpilot.imaging.ImageFilters
 import de.rea.scanpilot.imaging.ModeProcessor
+import de.rea.scanpilot.imaging.PageFlattener
+import de.rea.scanpilot.imaging.Raster
 import de.rea.scanpilot.imaging.ScanFilter
 import de.rea.scanpilot.ocr.OcrEngine
 import de.rea.scanpilot.ocr.OcrResult
@@ -59,6 +60,40 @@ class DocumentRepository(
         store.add(ScanDocument(docId, title ?: defaultTitle(mode), now, now, mode, pages))
         if (settings.current.autoOcr || mode == ScanMode.BUSINESS_CARD) recognizeTextAsync(docId)
         return docId
+    }
+
+    /**
+     * Schneidet eine Aufnahme zu und rechnet sie glatt. Ein aufgeschlagenes Buch ergibt zwei Seiten in Lesereihenfolge.
+     * Ausweise, Visitenkarten und Whiteboards werden nur entzerrt.
+     */
+    suspend fun flattenShot(source: Uri, quad: Quad, mode: ScanMode): List<Bitmap> = withContext(Dispatchers.Default) {
+        val photo = BitmapIO.decodeUri(context, source, BitmapIO.PHOTO_SIDE).let { bmp -> Raster(bmp).also { bmp.recycle() } }
+        if (mode != ScanMode.BOOK) {
+            return@withContext listOf(PageFlattener.flatten(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode)).toBitmap())
+        }
+        val spread = PageFlattener.flattenSpread(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode))
+        val pages = if (spread.sideways && isUpsideDown(spread.pages)) spread.pages.reversed().map { it.rotated(180) } else spread.pages
+        pages.map { it.toBitmap() }
+    }
+
+    private fun flattenOptions(mode: ScanMode): PageFlattener.Options {
+        val paper = mode == ScanMode.DOCUMENT || mode == ScanMode.BOOK
+        return PageFlattener.Options(unbend = paper && settings.current.unbend, removeFingers = paper && settings.current.removeFingers)
+    }
+
+    /** Liest beide Lagen probeweise; ohne klaren Unterschied bleibt die Seite, wie sie ist. */
+    private suspend fun isUpsideDown(pages: List<Raster>): Boolean = ocrMutex.withLock {
+        runCatching {
+            var upright = 0f
+            var flipped = 0f
+            for (page in pages) {
+                // Ein Streifen aus der Mitte genügt und spart Zeit.
+                val part = page.shrink(1600).let { p -> Raster(p.w, p.h / 3, p.px.copyOfRange(p.h / 3 * p.w, p.h / 3 * 2 * p.w)) }
+                upright += part.toBitmap().let { b -> ocr.readability(b).also { b.recycle() } }
+                flipped += part.rotated(180).toBitmap().let { b -> ocr.readability(b).also { b.recycle() } }
+            }
+            flipped > upright * 1.2f + 5
+        }.getOrDefault(false)
     }
 
     suspend fun importPdf(uri: Uri): String {
@@ -166,9 +201,9 @@ class DocumentRepository(
         withContext(Dispatchers.Default) {
             val source = store.sourceFile(docId, pageId)
             if (!source.exists()) store.originalFile(docId, pageId).copyTo(source)
-            val full = BitmapIO.decodeFile(source)
-            val warped = DocumentDetector.warp(full, quad)
-            full.recycle()
+            val photo = BitmapIO.decodeFile(source).let { bmp -> Raster(bmp).also { bmp.recycle() } }
+            val mode = store.get(docId)?.mode ?: ScanMode.DOCUMENT
+            val warped = PageFlattener.flatten(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode)).toBitmap()
             BitmapIO.saveJpeg(warped, store.originalFile(docId, pageId))
             val processed = ImageFilters.apply(warped, page.filter, page.brightness, page.contrast)
             warped.recycle()

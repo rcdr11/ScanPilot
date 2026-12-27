@@ -95,6 +95,16 @@ class OcrEngine(private val context: Context) {
         OcrResult(bitmap.width, bitmap.height, lines, text.toString())
     }
 
+    /** Wie viel lesbarer Text im Bild steht: Zeichen, gewichtet mit der Sicherheit. Zum Vergleich zweier Drehungen. */
+    suspend fun readability(bitmap: Bitmap): Float = withContext(Dispatchers.Default) {
+        val tess = api()
+        tess.setImage(bitmap)
+        val text = tess.getUTF8Text().orEmpty()
+        val score = text.count { it.isLetterOrDigit() } * tess.meanConfidence() / 100f
+        tess.clear()
+        score
+    }
+
     companion object {
         private val LANGUAGES = listOf("deu", "eng")
         private const val MIN_CONFIDENCE = 35f

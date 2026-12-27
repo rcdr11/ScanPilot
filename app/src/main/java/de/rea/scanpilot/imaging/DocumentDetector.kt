@@ -1,13 +1,7 @@
 package de.rea.scanpilot.imaging
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.Paint
-import java.nio.ByteBuffer
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -60,7 +54,7 @@ data class Quad(val tl: Pt, val tr: Pt, val br: Pt, val bl: Pt) {
  * Läuft auf einer ~256 px kleinen Graustufenkopie und ist damit schnell genug für die Live-Vorschau.
  */
 object DocumentDetector {
-    private const val WORK = 256
+    const val WORK = 256
     private const val MIN_CONTRAST = 40.0
     private const val MIN_EDGE = 60
     private val THRESHOLD_FACTORS = listOf(1f, 0.6f, 0.8f, 1.2f)
@@ -79,30 +73,10 @@ object DocumentDetector {
         val first = best(candidates(planes, w, h), planes, w, h)
         // Mit den Farben des ersten Treffers (sonst: der Bildmitte) nachlernen, was Blatt und was Unterlage ist.
         val seed = first ?: Quad.INSET.points.map { Pt((0.25f + it.x * 0.5f) * w, (0.25f + it.y * 0.5f) * h) }
-        val learned = byColor(small, seed).filter { q -> planes.maxOf { edgeSupport(q, it, w, h) } > 0.4f }
+        val learned = byColor(small, seed)
+            .filter { q -> planes.maxOf { edgeSupport(q, it, w, h) } > 0.4f }
         val found = best(listOfNotNull(first) + learned, planes, w, h) ?: return null
-        return normalized(refine(order(found), planes, w, h), w, h)
-    }
-
-    /**
-     * Kamera-Einzelbild (Y-Ebene): verkleinern und aufrecht drehen.
-     * [rotation] ist die Drehung im Uhrzeigersinn, die das Bild aufrecht macht.
-     */
-    fun detectYPlane(buffer: ByteBuffer, rowStride: Int, width: Int, height: Int, rotation: Int): Quad? {
-        val step = max(1, ceil(max(width, height) / WORK.toFloat()).toInt())
-        val sw = width / step
-        val sh = height / step
-        val src = IntArray(sw * sh)
-        for (y in 0 until sh) {
-            val row = y * step * rowStride
-            for (x in 0 until sw) src[y * sw + x] = buffer.get(row + x * step).toInt() and 0xFF
-        }
-        return when (rotation) {
-            90 -> detectLuma(IntArray(sw * sh) { i -> val x = i % sh; val y = i / sh; src[(sh - 1 - x) * sw + y] }, sh, sw)
-            180 -> detectLuma(IntArray(sw * sh) { i -> val x = i % sw; val y = i / sw; src[(sh - 1 - y) * sw + (sw - 1 - x)] }, sw, sh)
-            270 -> detectLuma(IntArray(sw * sh) { i -> val x = i % sh; val y = i / sh; src[x * sw + (sw - 1 - y)] }, sh, sw)
-            else -> detectLuma(src, sw, sh)
-        }
+        return normalized(refine(order(found), planes, purity(small), w, h), w, h)
     }
 
     /** Nur nach Helligkeit, für Graustufenbilder. */
@@ -127,7 +101,7 @@ object DocumentDetector {
      * Ein Knick, ein Schatten oder ein Strichcode kann wie das Blattende aussehen. Deshalb jede Seite probeweise nach
      * außen schieben und behalten, was besser auf einer Kante liegt; danach die Ecken einzeln nachziehen.
      */
-    private fun refine(start: List<Pt>, planes: List<IntArray>, w: Int, h: Int): List<Pt> {
+    private fun refine(start: List<Pt>, planes: List<IntArray>, purity: IntArray, w: Int, h: Int): List<Pt> {
         var quad = start
         var top = score(quad, planes, w, h)
         fun consider(q: List<Pt>) {
@@ -155,9 +129,93 @@ object DocumentDetector {
                     })
                 }
             }
-            for (step in listOf(4f, 2f, 1f)) for (k in 0..3) for (dx in -2..2) for (dy in -2..2) {
+            for (step in listOf(4f, 2f)) for (k in 0..3) for (dx in -2..2) for (dy in -2..2) {
                 val p = quad[k]
                 consider(quad.toMutableList().also { it[k] = Pt(p.x + dx * step, p.y + dy * step) })
+            }
+        }
+        quad = extendIntoShadow(quad, planes, purity, w, h)
+        // Feinschliff: jetzt zählt nur noch, wo der Helligkeitssprung am größten ist, nicht mehr die Fläche.
+        fun sharp(q: List<Pt>) = planes.maxOf { edgeSupport(q, it, w, h, band = 2.5f, full = 140f) }
+        top = sharp(quad)
+        fun sharpen(q: List<Pt>) {
+            if (q.any { it.x < 0 || it.y < 0 || it.x > w - 1 || it.y > h - 1 } || !isConvex(q)) return
+            val s = sharp(q)
+            if (s > top) { top = s; quad = q }
+        }
+        repeat(2) {
+            for (side in 0..3) {
+                val base = quad
+                val a = base[side]
+                val b = base[(side + 1) % 4]
+                val len = dist(a, b).coerceAtLeast(1f)
+                for (d in -6..6) {
+                    val nx = -(b.y - a.y) / len * d
+                    val ny = (b.x - a.x) / len * d
+                    sharpen(base.mapIndexed { k, p -> if (k == side || k == (side + 1) % 4) Pt(p.x + nx, p.y + ny) else p })
+                }
+            }
+            for (k in 0..3) for (dx in -2..2) for (dy in -2..2) {
+                val p = quad[k]
+                sharpen(quad.toMutableList().also { it[k] = Pt(p.x + dx, p.y + dy) })
+            }
+        }
+        return quad
+    }
+
+    /**
+     * Fehlender Warmstich unabhängig von der Helligkeit (0..255). Papier im Schatten bleibt farblos oder wird bläulich,
+     * Holz und Haut bleiben auch im Schatten warm. Ein Blaustich zählt deshalb nicht als Farbe.
+     */
+    private fun purity(img: Raster): IntArray {
+        val p = IntArray(img.px.size) {
+            val c = img.px[it]
+            val warm = max(Raster.red(c), Raster.green(c))
+            (255 - (warm - Raster.blue(c)) * 510 / max(warm, 40)).coerceIn(0, 255)
+        }
+        return blur(p, img.w, img.h)
+    }
+
+    /** Endet das Viereck an einer Schattenkante, liegt dahinter weiter Papier. Dann bis zur echten Blattkante erweitern. */
+    private fun extendIntoShadow(start: List<Pt>, planes: List<IntArray>, purity: IntArray, w: Int, h: Int): List<Pt> {
+        val inside = ArrayList<Int>()
+        val outside = ArrayList<Int>()
+        for (y in 0 until h step 2) for (x in 0 until w step 2) {
+            (if (insideConvex(start, x + 0.5f, y + 0.5f)) inside else outside) += purity[y * w + x]
+        }
+        if (inside.isEmpty() || outside.isEmpty()) return start
+        val paper = inside.sorted()[inside.size / 2]
+        val table = outside.sorted()[outside.size / 2]
+        if (paper - table < 60) return start
+        val limit = (paper + table) / 2
+        var quad = start
+        for (side in 0..3) {
+            val base = quad
+            val a = base[side]
+            val b = base[(side + 1) % 4]
+            val a0 = base[(side + 3) % 4]
+            val b0 = base[(side + 2) % 4]
+            val len = max(1f, (dist(a, a0) + dist(b, b0)) / 2)
+            var bestSupport = 0.55f
+            for (d in 1..(max(w, h) * 0.4f).toInt()) {
+                val f = 1 + d / len
+                val ra = Pt(a0.x + (a.x - a0.x) * f, a0.y + (a.y - a0.y) * f)
+                val rb = Pt(b0.x + (b.x - b0.x) * f, b0.y + (b.y - b0.y) * f)
+                // Am Bildrand entlang weitersuchen, solange die Seite im Wesentlichen noch im Bild liegt.
+                val na = Pt(ra.x.coerceIn(0f, w - 1f), ra.y.coerceIn(0f, h - 1f))
+                val nb = Pt(rb.x.coerceIn(0f, w - 1f), rb.y.coerceIn(0f, h - 1f))
+                if (max(dist(ra, na), dist(rb, nb)) > max(w, h) * 0.04f) break
+                val white = (1..20).count { i ->
+                    val t = i / 21f
+                    purity[(na.y + (nb.y - na.y) * t).toInt() * w + (na.x + (nb.x - na.x) * t).toInt()] > limit
+                }
+                if (white < 15) break
+                if (d < 6) continue
+                val support = planes.maxOf { edgeSupport(listOf(na, nb), it, w, h, inner = quad) }
+                if (support > bestSupport) {
+                    bestSupport = support
+                    quad = base.mapIndexed { k, p -> if (k == side) na else if (k == (side + 1) % 4) nb else p }
+                }
             }
         }
         return quad
@@ -228,15 +286,16 @@ object DocumentDetector {
         return out
     }
 
-    /** Anteil des Umrisses, an dem es innen deutlich heller ist als außen (Bildrand zählt halb). */
-    private fun edgeSupport(quad: List<Pt>, plane: IntArray, w: Int, h: Int): Float {
-        val cx = quad.sumOf { it.x.toDouble() }.toFloat() / 4
-        val cy = quad.sumOf { it.y.toDouble() }.toFloat() / 4
+    /** Anteil des Umrisses, an dem es innen deutlich heller ist als außen (Bildrand zählt halb). Zwei Punkte = nur eine Seite. */
+    private fun edgeSupport(quad: List<Pt>, plane: IntArray, w: Int, h: Int, band: Float = EDGE_BAND, full: Float = 30f, inner: List<Pt> = quad): Float {
+        val cx = inner.sumOf { it.x.toDouble() }.toFloat() / 4
+        val cy = inner.sumOf { it.y.toDouble() }.toFloat() / 4
         var score = 0f
         val steps = 24
-        for (k in 0..3) {
+        val sides = if (quad.size == 2) 1 else 4
+        for (k in 0 until sides) {
             val a = quad[k]
-            val b = quad[(k + 1) % 4]
+            val b = quad[(k + 1) % quad.size]
             val len = dist(a, b).coerceAtLeast(1f)
             var nx = -(b.y - a.y) / len
             var ny = (b.x - a.x) / len
@@ -245,15 +304,15 @@ object DocumentDetector {
                 val t = (i + 0.5f) / steps
                 val x = a.x + (b.x - a.x) * t
                 val y = a.y + (b.y - a.y) * t
-                val ox = (x - nx * EDGE_BAND).roundToInt()
-                val oy = (y - ny * EDGE_BAND).roundToInt()
+                val ox = (x - nx * band).roundToInt()
+                val oy = (y - ny * band).roundToInt()
                 if (ox < 0 || oy < 0 || ox >= w || oy >= h) { score += 0.5f; continue }
-                val ix = (x + nx * EDGE_BAND).roundToInt().coerceIn(0, w - 1)
-                val iy = (y + ny * EDGE_BAND).roundToInt().coerceIn(0, h - 1)
-                score += ((plane[iy * w + ix] - plane[oy * w + ox]) / 30f).coerceIn(-0.5f, 1f)
+                val ix = (x + nx * band).roundToInt().coerceIn(0, w - 1)
+                val iy = (y + ny * band).roundToInt().coerceIn(0, h - 1)
+                score += ((plane[iy * w + ix] - plane[oy * w + ox]) / full).coerceIn(-0.5f, 1f)
             }
         }
-        return max(0.01f, score / (4 * steps))
+        return max(0.01f, score / (sides * steps))
     }
 
     /**
@@ -357,29 +416,6 @@ object DocumentDetector {
             if (y < h - 1) push(i + w)
         }
         return seen
-    }
-
-    /** Entzerrt den Bereich innerhalb von [quad] zu einem geraden Rechteck. */
-    fun warp(src: Bitmap, quad: Quad, maxSide: Int = BitmapIO.MAX_SIDE): Bitmap {
-        if (quad.isFullFrame()) return src.copy(Bitmap.Config.ARGB_8888, true)
-        val p = quad.points.map { Pt(it.x * src.width, it.y * src.height) }
-        var outW = max(dist(p[0], p[1]), dist(p[3], p[2]))
-        var outH = max(dist(p[0], p[3]), dist(p[1], p[2]))
-        val scale = min(1f, maxSide / max(outW, outH))
-        outW *= scale
-        outH *= scale
-        val out = Bitmap.createBitmap(max(1, outW.roundToInt()), max(1, outH.roundToInt()), Bitmap.Config.ARGB_8888)
-        val matrix = Matrix()
-        matrix.setPolyToPoly(
-            floatArrayOf(p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y), 0,
-            floatArrayOf(0f, 0f, outW, 0f, outW, outH, 0f, outH), 0,
-            4,
-        )
-        Canvas(out).apply {
-            drawColor(Color.WHITE)
-            drawBitmap(src, matrix, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-        }
-        return out
     }
 
     // ------------------------------------------------------------------ Hilfen
