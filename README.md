@@ -50,14 +50,15 @@ Endfassung. Filterwechsel und Drehen gehen dadurch nie zulasten der Bildqualitä
 Voraussetzungen: JDK 17, Android SDK (Plattform 35). Dann:
 
 ```sh
-./gradlew assembleRelease      # app/build/outputs/apk/release/app-<abi>-release.apk (+ universal)
-./gradlew testDebugUnitTest    # Unit-Tests
+./gradlew assembleRelease -Ptestsignatur   # app/build/outputs/apk/release/app-<abi>-release.apk (+ universal)
+./gradlew testDebugUnitTest                # Unit-Tests
 ```
 
-Das Release ist derzeit mit dem Debug-Schlüssel signiert, das reicht nur zum Ausprobieren. F-Droid entfernt diese
-Signatur beim Bauen und signiert mit einem eigenen Schlüssel.
+Mit `-Ptestsignatur` signiert Gradle mit dem Debug-Schlüssel, das reicht nur zum Ausprobieren. Ohne den Schalter bleiben
+die APKs unsigniert.
 
-Für F-Droid entsteht mit `./gradlew assembleRelease -Pfdroid` ein einzelnes APK für alle Architekturen.
+Veröffentlichte APKs baut und signiert `tools/release.sh`. Der Build ist reproduzierbar, siehe
+[docs/RELEASE.md](docs/RELEASE.md).
 Store-Texte und Icon liegen unter `fastlane/metadata/android`.
 
 ## Lizenz

@@ -27,8 +27,12 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Für eine Store-Veröffentlichung durch eine eigene Signatur ersetzen.
-            signingConfig = signingConfigs.getByName("debug")
+            // Bewusst ohne Signatur: Veröffentlichte APKs signiert erst tools/release.sh. So unterscheidet sich der
+            // Nachbau von F-Droid nur durch die Signatur (siehe docs/RELEASE.md).
+            // Zum Ausprobieren auf dem eigenen Gerät: ./gradlew assembleRelease -Ptestsignatur
+            if (providers.gradleProperty("testsignatur").isPresent) signingConfig = signingConfigs.getByName("debug")
+            // Keine Git-Infos in die APK schreiben (Reproduzierbarkeit).
+            vcsInfo.include = false
         }
     }
 
@@ -56,6 +60,8 @@ android {
         // Native Bibliotheken (Tesseract) komprimiert ablegen: kleineres APK für Download/Weitergabe.
         jniLibs {
             useLegacyPackaging = true
+            // Bibliotheken unverändert übernehmen, sonst hängt das Ergebnis vom installierten NDK ab (Reproduzierbarkeit).
+            keepDebugSymbols += "**/*.so"
         }
         resources {
             excludes += setOf(
