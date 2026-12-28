@@ -175,14 +175,13 @@ class ScanViewModel(
         saving.value = true
         try {
             val pages = withContext(Dispatchers.Default) {
-                list.mapIndexed { i, shot ->
-                    val full = BitmapIO.decodeUri(c.context, shot.source)
-                    val warped = DocumentDetector.warp(full, shot.quad)
-                    full.recycle()
-                    val out = File(captureDir, "page_${System.currentTimeMillis()}_$i.jpg")
-                    BitmapIO.saveJpeg(warped, out, 95)
-                    warped.recycle()
-                    Uri.fromFile(out)
+                list.flatMapIndexed { i, shot ->
+                    c.repository.flattenShot(shot.source, shot.quad, mode.value).mapIndexed { k, page ->
+                        val out = File(captureDir, "page_${System.currentTimeMillis()}_${i}_$k.jpg")
+                        BitmapIO.saveJpeg(page, out, 95)
+                        page.recycle()
+                        Uri.fromFile(out)
+                    }
                 }
             }
             val docId = if (targetDocId != null) {

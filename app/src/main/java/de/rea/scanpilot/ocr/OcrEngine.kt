@@ -2,6 +2,7 @@ package de.rea.scanpilot.ocr
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.system.Os
 import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,13 +45,13 @@ data class OcrResult(val width: Int, val height: Int, val lines: List<OcrLine>, 
  * On-device-Texterkennung mit Tesseract (Deutsch + Englisch), ohne Google-Dienste.
  * Nicht threadsicher – Aufrufe werden im Repository über einen Mutex serialisiert.
  */
-class OcrEngine(private val context: Context) {
+class OcrEngine(private val context: Context, private val languages: List<String> = LANGUAGES) {
     private var api: TessBaseAPI? = null
 
     private fun api(): TessBaseAPI = api ?: run {
         val root = File(context.filesDir, "ocr")
         val tessdata = File(root, "tessdata").apply { mkdirs() }
-        for (lang in LANGUAGES) {
+        for (lang in languages) {
             val target = File(tessdata, "$lang.traineddata")
             if (!target.exists()) {
                 val tmp = File(tessdata, "$lang.traineddata.tmp")
@@ -58,8 +59,11 @@ class OcrEngine(private val context: Context) {
                 tmp.renameTo(target)
             }
         }
+        // Die Rechenkerne von Tesseract warten sonst mit voller Last aufeinander, das bremst auf ausgelasteten Geräten stark.
+        // Muss gesetzt sein, bevor die Bibliothek geladen wird.
+        Os.setenv("OMP_THREAD_LIMIT", "1", true)
         TessBaseAPI().also {
-            check(it.init(root.absolutePath, LANGUAGES.joinToString("+"))) { "Texterkennung konnte nicht gestartet werden" }
+            check(it.init(root.absolutePath, languages.joinToString("+"))) { "Texterkennung konnte nicht gestartet werden" }
             it.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api = it
         }
@@ -93,6 +97,21 @@ class OcrEngine(private val context: Context) {
         }
         tess.clear()
         OcrResult(bitmap.width, bitmap.height, lines, text.toString())
+    }
+
+    /** Wie viel lesbarer Text im Bild steht: Zeichen, gewichtet mit der Sicherheit. Zum Vergleich zweier Drehungen. */
+    suspend fun readability(bitmap: Bitmap): Float = withContext(Dispatchers.Default) {
+        val tess = api()
+        tess.setImage(bitmap)
+        val text = tess.getUTF8Text().orEmpty()
+        val score = text.count { it.isLetterOrDigit() } * tess.meanConfidence() / 100f
+        tess.clear()
+        score
+    }
+
+    fun close() {
+        api?.recycle()
+        api = null
     }
 
     companion object {

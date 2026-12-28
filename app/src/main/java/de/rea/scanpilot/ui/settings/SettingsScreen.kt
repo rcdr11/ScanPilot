@@ -66,6 +66,16 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
                 Choice(f.label, state.defaultFilter == f) { settings.update { it.copy(defaultFilter = f) } }
             }
             ListItem(
+                headlineContent = { Text("Wölbungen glätten") },
+                supportingContent = { Text("Rechnet geknickte Blätter und Buchseiten beim Speichern gerade") },
+                trailingContent = { Switch(checked = state.unbend, onCheckedChange = { v -> settings.update { it.copy(unbend = v) } }) },
+            )
+            ListItem(
+                headlineContent = { Text("Finger entfernen") },
+                supportingContent = { Text("Übermalt Finger am Blattrand mit der Papierfarbe. Verdeckter Text bleibt verloren.") },
+                trailingContent = { Switch(checked = state.removeFingers, onCheckedChange = { v -> settings.update { it.copy(removeFingers = v) } }) },
+            )
+            ListItem(
                 headlineContent = { Text("Text automatisch erkennen") },
                 supportingContent = { Text("Macht jeden Scan sofort durchsuchbar (läuft auf dem Gerät)") },
                 trailingContent = { Switch(checked = state.autoOcr, onCheckedChange = { v -> settings.update { it.copy(autoOcr = v) } }) },

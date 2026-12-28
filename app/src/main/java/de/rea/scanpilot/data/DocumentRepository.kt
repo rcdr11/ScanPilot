@@ -6,10 +6,11 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import de.rea.scanpilot.ai.AiMarks
 import de.rea.scanpilot.imaging.BitmapIO
-import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.Quad
 import de.rea.scanpilot.imaging.ImageFilters
 import de.rea.scanpilot.imaging.ModeProcessor
+import de.rea.scanpilot.imaging.PageFlattener
+import de.rea.scanpilot.imaging.Raster
 import de.rea.scanpilot.imaging.ScanFilter
 import de.rea.scanpilot.ocr.OcrEngine
 import de.rea.scanpilot.ocr.OcrResult
@@ -39,6 +40,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 
 class DocumentRepository(
     private val context: Context,
@@ -65,6 +67,50 @@ class DocumentRepository(
         store.add(ScanDocument(docId, title ?: defaultTitle(mode), now, now, mode, pages))
         if (settings.current.autoOcr || mode == ScanMode.BUSINESS_CARD) recognizeTextAsync(docId)
         return docId
+    }
+
+    /**
+     * Schneidet eine Aufnahme zu und rechnet sie glatt. Ein aufgeschlagenes Buch ergibt zwei Seiten in Lesereihenfolge.
+     * Ausweise, Visitenkarten und Whiteboards werden nur entzerrt.
+     */
+    suspend fun flattenShot(source: Uri, quad: Quad, mode: ScanMode): List<Bitmap> = withContext(Dispatchers.Default) {
+        val photo = BitmapIO.decodeUri(context, source, BitmapIO.PHOTO_SIDE).let { bmp -> Raster(bmp).also { bmp.recycle() } }
+        if (mode != ScanMode.BOOK) {
+            return@withContext listOf(PageFlattener.flatten(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode)).toBitmap())
+        }
+        val spread = PageFlattener.flattenSpread(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode))
+        val pages = if (spread.sideways && isUpsideDown(spread.pages)) spread.pages.reversed().map { it.rotated(180) } else spread.pages
+        pages.map { it.toBitmap() }
+    }
+
+    private fun flattenOptions(mode: ScanMode): PageFlattener.Options {
+        val paper = mode == ScanMode.DOCUMENT || mode == ScanMode.BOOK
+        return PageFlattener.Options(unbend = paper && settings.current.unbend, removeFingers = paper && settings.current.removeFingers)
+    }
+
+    /**
+     * Liest einen Streifen aus der Seitenmitte in beiden Lagen; ohne klaren Unterschied bleibt die Seite, wie sie ist.
+     * Eigene Erkennung, damit das Speichern nicht auf die Texterkennung anderer Dokumente wartet.
+     */
+    private suspend fun isUpsideDown(pages: List<Raster>): Boolean {
+        val probe = OcrEngine(context, listOf("deu"))
+        return try {
+            var upright = 0f
+            var flipped = 0f
+            for (page in pages) {
+                val small = page.shrink(1400)
+                val rows = small.h / 5
+                val strip = Raster(small.w, rows, small.px.copyOfRange(2 * rows * small.w, 3 * rows * small.w))
+                upright += strip.toBitmap().let { b -> probe.readability(b).also { b.recycle() } }
+                flipped += strip.rotated(180).toBitmap().let { b -> probe.readability(b).also { b.recycle() } }
+                if (abs(flipped - upright) > 40) break
+            }
+            flipped > upright * 1.2f + 5
+        } catch (e: IllegalStateException) {
+            false
+        } finally {
+            probe.close()
+        }
     }
 
     suspend fun importPdf(uri: Uri): String {
@@ -175,9 +221,9 @@ class DocumentRepository(
         withContext(Dispatchers.Default) {
             val source = store.sourceFile(docId, pageId)
             if (!source.exists()) store.originalFile(docId, pageId).copyTo(source)
-            val full = BitmapIO.decodeFile(source)
-            val warped = DocumentDetector.warp(full, quad)
-            full.recycle()
+            val photo = BitmapIO.decodeFile(source).let { bmp -> Raster(bmp).also { bmp.recycle() } }
+            val mode = store.get(docId)?.mode ?: ScanMode.DOCUMENT
+            val warped = PageFlattener.flatten(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode)).toBitmap()
             BitmapIO.saveJpeg(warped, store.originalFile(docId, pageId))
             val processed = ImageFilters.apply(warped, page.filter, page.brightness, page.contrast)
             warped.recycle()

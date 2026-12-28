@@ -1,17 +1,12 @@
 package de.rea.scanpilot.imaging
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.Paint
-import java.nio.ByteBuffer
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 data class Pt(val x: Float, val y: Float)
 
@@ -59,66 +54,279 @@ data class Quad(val tl: Pt, val tr: Pt, val br: Pt, val bl: Pt) {
  * Läuft auf einer ~256 px kleinen Graustufenkopie und ist damit schnell genug für die Live-Vorschau.
  */
 object DocumentDetector {
-    private const val WORK = 256
+    const val WORK = 256
     private const val MIN_CONTRAST = 40.0
     private const val MIN_EDGE = 60
+    private val THRESHOLD_FACTORS = listOf(1f, 0.6f, 0.8f, 1.2f)
     /** Halbe Breite des Kantensaums (Sobel + Dilatation) in Arbeitspixeln, entlang der Eckdiagonale. */
     private const val EDGE_BAND = 4f
 
-    fun detect(bitmap: Bitmap): Quad? {
-        val s = WORK.toFloat() / max(bitmap.width, bitmap.height)
-        val w = max(8, (bitmap.width * s).roundToInt())
-        val h = max(8, (bitmap.height * s).roundToInt())
-        val small = Bitmap.createScaledBitmap(bitmap, w, h, true)
-        val px = IntArray(w * h)
-        small.getPixels(px, 0, w, 0, 0, w, h)
-        if (small !== bitmap) small.recycle()
-        val luma = IntArray(px.size) { i ->
-            val c = px[i]
-            (((c shr 16) and 0xFF) * 299 + ((c shr 8) and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
+    fun detect(bitmap: Bitmap): Quad? = detect(Raster(bitmap))
+
+    fun detect(image: Raster): Quad? {
+        val small = image.shrink(WORK)
+        val w = small.w
+        val h = small.h
+        val luma = smooth(IntArray(w * h) { Raster.luma(small.px[it]) }, w, h)
+        val white = smooth(IntArray(w * h) { Raster.whiteness(small.px[it]) }, w, h)
+        val planes = listOf(luma, white)
+        val first = best(candidates(planes, w, h), planes, w, h)
+        // Mit den Farben des ersten Treffers (sonst: der Bildmitte) nachlernen, was Blatt und was Unterlage ist.
+        val seed = first ?: Quad.INSET.points.map { Pt((0.25f + it.x * 0.5f) * w, (0.25f + it.y * 0.5f) * h) }
+        val learned = byColor(small, seed)
+            .filter { q -> planes.maxOf { edgeSupport(q, it, w, h) } > 0.4f }
+        val found = best(listOfNotNull(first) + learned, planes, w, h) ?: return null
+        return normalized(refine(order(found), planes, purity(small), w, h), w, h)
+    }
+
+    /** Nur nach Helligkeit, für Graustufenbilder. */
+    fun detectLuma(input: IntArray, w: Int, h: Int): Quad? {
+        val planes = listOf(smooth(input, w, h))
+        return best(candidates(planes, w, h), planes, w, h)?.let { normalized(it, w, h) }
+    }
+
+    private fun smooth(plane: IntArray, w: Int, h: Int) = blur(blur(plane, w, h), w, h)
+
+    private fun candidates(planes: List<IntArray>, w: Int, h: Int): List<List<Pt>> =
+        planes.flatMap { byBrightness(it, w, h) + listOfNotNull(byEdges(it, w, h)) }
+
+    /** Unter allen plausiblen Vierecken gewinnt das, dessen Seiten am besten auf echten Blattkanten liegen. */
+    private fun best(quads: List<List<Pt>>, planes: List<IntArray>, w: Int, h: Int): List<Pt>? =
+        quads.maxByOrNull { score(it, planes, w, h) }
+
+    private fun score(q: List<Pt>, planes: List<IntArray>, w: Int, h: Int): Float =
+        planes.maxOf { edgeSupport(q, it, w, h) }.let { it * it } * sqrt(polygonArea(q))
+
+    /**
+     * Ein Knick, ein Schatten oder ein Strichcode kann wie das Blattende aussehen. Deshalb jede Seite probeweise nach
+     * außen schieben und behalten, was besser auf einer Kante liegt; danach die Ecken einzeln nachziehen.
+     */
+    private fun refine(start: List<Pt>, planes: List<IntArray>, purity: IntArray, w: Int, h: Int): List<Pt> {
+        var quad = start
+        var top = score(quad, planes, w, h)
+        fun consider(q: List<Pt>) {
+            if (q.any { it.x < 0 || it.y < 0 || it.x > w - 1 || it.y > h - 1 } || !isConvex(q)) return
+            val s = score(q, planes, w, h)
+            if (s > top * 1.002f) { top = s; quad = q }
         }
-        return detectLuma(luma, w, h)
+        repeat(2) {
+            for (side in 0..3) {
+                val base = quad
+                val a = side
+                val b = (side + 1) % 4
+                val a0 = base[(side + 3) % 4]
+                val b0 = base[(side + 2) % 4]
+                val len = max(1f, (dist(base[a], a0) + dist(base[b], b0)) / 2)
+                val reach = (max(w, h) * 0.6f).toInt()
+                for (d in 1..reach) {
+                    val f = 1 + d / len
+                    consider(base.mapIndexed { k, p ->
+                        when (k) {
+                            a -> Pt(a0.x + (p.x - a0.x) * f, a0.y + (p.y - a0.y) * f)
+                            b -> Pt(b0.x + (p.x - b0.x) * f, b0.y + (p.y - b0.y) * f)
+                            else -> p
+                        }
+                    })
+                }
+            }
+            for (step in listOf(4f, 2f)) for (k in 0..3) for (dx in -2..2) for (dy in -2..2) {
+                val p = quad[k]
+                consider(quad.toMutableList().also { it[k] = Pt(p.x + dx * step, p.y + dy * step) })
+            }
+        }
+        quad = extendIntoShadow(quad, planes, purity, w, h)
+        // Feinschliff: jetzt zählt nur noch, wo der Helligkeitssprung am größten ist, nicht mehr die Fläche.
+        fun sharp(q: List<Pt>) = planes.maxOf { edgeSupport(q, it, w, h, band = 2.5f, full = 140f) }
+        top = sharp(quad)
+        fun sharpen(q: List<Pt>) {
+            if (q.any { it.x < 0 || it.y < 0 || it.x > w - 1 || it.y > h - 1 } || !isConvex(q)) return
+            val s = sharp(q)
+            if (s > top) { top = s; quad = q }
+        }
+        repeat(2) {
+            for (side in 0..3) {
+                val base = quad
+                val a = base[side]
+                val b = base[(side + 1) % 4]
+                val len = dist(a, b).coerceAtLeast(1f)
+                for (d in -6..6) {
+                    val nx = -(b.y - a.y) / len * d
+                    val ny = (b.x - a.x) / len * d
+                    sharpen(base.mapIndexed { k, p -> if (k == side || k == (side + 1) % 4) Pt(p.x + nx, p.y + ny) else p })
+                }
+            }
+            for (k in 0..3) for (dx in -2..2) for (dy in -2..2) {
+                val p = quad[k]
+                sharpen(quad.toMutableList().also { it[k] = Pt(p.x + dx, p.y + dy) })
+            }
+        }
+        return quad
     }
 
     /**
-     * Kamera-Einzelbild (Y-Ebene): verkleinern und aufrecht drehen.
-     * [rotation] ist die Drehung im Uhrzeigersinn, die das Bild aufrecht macht.
+     * Fehlender Warmstich unabhängig von der Helligkeit (0..255). Papier im Schatten bleibt farblos oder wird bläulich,
+     * Holz und Haut bleiben auch im Schatten warm. Ein Blaustich zählt deshalb nicht als Farbe.
      */
-    fun detectYPlane(buffer: ByteBuffer, rowStride: Int, width: Int, height: Int, rotation: Int): Quad? {
-        val step = max(1, ceil(max(width, height) / WORK.toFloat()).toInt())
-        val sw = width / step
-        val sh = height / step
-        val src = IntArray(sw * sh)
-        for (y in 0 until sh) {
-            val row = y * step * rowStride
-            for (x in 0 until sw) src[y * sw + x] = buffer.get(row + x * step).toInt() and 0xFF
+    private fun purity(img: Raster): IntArray {
+        val p = IntArray(img.px.size) {
+            val c = img.px[it]
+            val warm = max(Raster.red(c), Raster.green(c))
+            (255 - (warm - Raster.blue(c)) * 510 / max(warm, 40)).coerceIn(0, 255)
         }
-        return when (rotation) {
-            90 -> detectLuma(IntArray(sw * sh) { i -> val x = i % sh; val y = i / sh; src[(sh - 1 - x) * sw + y] }, sh, sw)
-            180 -> detectLuma(IntArray(sw * sh) { i -> val x = i % sw; val y = i / sw; src[(sh - 1 - y) * sw + (sw - 1 - x)] }, sw, sh)
-            270 -> detectLuma(IntArray(sw * sh) { i -> val x = i % sh; val y = i / sh; src[x * sw + (sw - 1 - y)] }, sh, sw)
-            else -> detectLuma(src, sw, sh)
+        return blur(p, img.w, img.h)
+    }
+
+    /** Endet das Viereck an einer Schattenkante, liegt dahinter weiter Papier. Dann bis zur echten Blattkante erweitern. */
+    private fun extendIntoShadow(start: List<Pt>, planes: List<IntArray>, purity: IntArray, w: Int, h: Int): List<Pt> {
+        val inside = ArrayList<Int>()
+        val outside = ArrayList<Int>()
+        for (y in 0 until h step 2) for (x in 0 until w step 2) {
+            (if (insideConvex(start, x + 0.5f, y + 0.5f)) inside else outside) += purity[y * w + x]
+        }
+        if (inside.isEmpty() || outside.isEmpty()) return start
+        val paper = inside.sorted()[inside.size / 2]
+        val table = outside.sorted()[outside.size / 2]
+        if (paper - table < 60) return start
+        val limit = (paper + table) / 2
+        var quad = start
+        for (side in 0..3) {
+            val base = quad
+            val a = base[side]
+            val b = base[(side + 1) % 4]
+            val a0 = base[(side + 3) % 4]
+            val b0 = base[(side + 2) % 4]
+            val len = max(1f, (dist(a, a0) + dist(b, b0)) / 2)
+            var bestSupport = 0.55f
+            for (d in 1..(max(w, h) * 0.4f).toInt()) {
+                val f = 1 + d / len
+                val ra = Pt(a0.x + (a.x - a0.x) * f, a0.y + (a.y - a0.y) * f)
+                val rb = Pt(b0.x + (b.x - b0.x) * f, b0.y + (b.y - b0.y) * f)
+                // Am Bildrand entlang weitersuchen, solange die Seite im Wesentlichen noch im Bild liegt.
+                val na = Pt(ra.x.coerceIn(0f, w - 1f), ra.y.coerceIn(0f, h - 1f))
+                val nb = Pt(rb.x.coerceIn(0f, w - 1f), rb.y.coerceIn(0f, h - 1f))
+                if (max(dist(ra, na), dist(rb, nb)) > max(w, h) * 0.04f) break
+                val white = (1..20).count { i ->
+                    val t = i / 21f
+                    purity[(na.y + (nb.y - na.y) * t).toInt() * w + (na.x + (nb.x - na.x) * t).toInt()] > limit
+                }
+                if (white < 15) break
+                if (d < 6) continue
+                val support = planes.maxOf { edgeSupport(listOf(na, nb), it, w, h, inner = quad) }
+                if (support > bestSupport) {
+                    bestSupport = support
+                    quad = base.mapIndexed { k, p -> if (k == side) na else if (k == (side + 1) % 4) nb else p }
+                }
+            }
+        }
+        return quad
+    }
+
+    private fun normalized(quad: List<Pt>, w: Int, h: Int): Quad {
+        val q = order(quad).map { Pt((it.x / (w - 1)).coerceIn(0f, 1f), (it.y / (h - 1)).coerceIn(0f, 1f)) }
+        return Quad(q[0], q[1], q[2], q[3])
+    }
+
+    /**
+     * Lernt aus dem Startviereck die Farbverteilung von Blatt und Unterlage und ordnet danach jedes Pixel neu zu.
+     * Einmal nur nach Farbton (hält Schatten aus), einmal mit Helligkeit (für farblose Tische).
+     */
+    private fun byColor(img: Raster, seed: List<Pt>): List<List<Pt>> {
+        val w = img.w
+        val h = img.h
+        val bins = 24
+        return listOf(false, true).flatMap { withLuma ->
+            val lumaBins = if (withLuma) 8 else 1
+            val key = IntArray(w * h) { i ->
+                val c = img.px[i]
+                val sum = Raster.red(c) + Raster.green(c) + Raster.blue(c) + 24f
+                // Rot- und Blauanteil; unbunt liegt bei 1/3, der nutzbare Bereich ist klein.
+                val r = (((Raster.red(c) + 8) / sum - 0.18f) / 0.34f * bins).toInt().coerceIn(0, bins - 1)
+                val b = (((Raster.blue(c) + 8) / sum - 0.14f) / 0.34f * bins).toInt().coerceIn(0, bins - 1)
+                (Raster.luma(c) * lumaBins / 256) * bins * bins + r * bins + b
+            }
+            val found = ArrayList<List<Pt>>()
+            var quad = seed
+            repeat(3) {
+                val paper = FloatArray(bins * bins * lumaBins)
+                val table = FloatArray(paper.size)
+                for (y in 0 until h) for (x in 0 until w) {
+                    val i = y * w + x
+                    if (insideConvex(quad, x + 0.5f, y + 0.5f)) paper[key[i]]++ else table[key[i]]++
+                }
+                val np = paper.sum().coerceAtLeast(1f)
+                val nt = table.sum().coerceAtLeast(1f)
+                val p = spread(paper, bins, lumaBins)
+                val t = spread(table, bins, lumaBins)
+                val plane = IntArray(w * h) { i ->
+                    val a = p[key[i]] / np + 1e-5f
+                    val b = t[key[i]] / nt + 1e-5f
+                    (255 * a / (a + b)).toInt()
+                }
+                val soft = blur(plane, w, h)
+                val next = bestRegion(BooleanArray(w * h) { soft[it] > 127 }, w, h) ?: return@flatMap found
+                found += next
+                quad = next
+            }
+            found
         }
     }
 
-    fun detectLuma(input: IntArray, w: Int, h: Int): Quad? {
-        val luma = blur(blur(input, w, h), w, h)
-        // Zwei unabhängige Verfahren; das größere plausible Ergebnis gewinnt.
-        val best = listOfNotNull(byBrightness(luma, w, h), byEdges(luma, w, h)).maxByOrNull { polygonArea(it) }
-            ?: return null
-        return order(best).let { q ->
-            fun n(p: Pt) = Pt((p.x / (w - 1)).coerceIn(0f, 1f), (p.y / (h - 1)).coerceIn(0f, 1f))
-            Quad(n(q[0]), n(q[1]), n(q[2]), n(q[3]))
+    /** Farbhistogramm über Nachbarfächer verschmieren, damit kleine Farbabweichungen nicht zählen. */
+    private fun spread(hist: FloatArray, bins: Int, layers: Int): FloatArray {
+        val out = FloatArray(hist.size)
+        for (l in 0 until layers) for (r in 0 until bins) for (b in 0 until bins) {
+            var s = 0f
+            for (dr in -1..1) for (db in -1..1) {
+                val rr = r + dr
+                val bb = b + db
+                if (rr in 0 until bins && bb in 0 until bins) s += hist[(l * bins + rr) * bins + bb]
+            }
+            out[(l * bins + r) * bins + b] = s / 9
         }
+        return out
     }
 
-    /** Helles Blatt auf dunklerem Grund: Otsu-Schwellwert, dann größte passende helle Fläche. */
-    private fun byBrightness(luma: IntArray, w: Int, h: Int): List<Pt>? {
-        val (threshold, contrast) = otsu(luma)
+    /** Anteil des Umrisses, an dem es innen deutlich heller ist als außen (Bildrand zählt halb). Zwei Punkte = nur eine Seite. */
+    private fun edgeSupport(quad: List<Pt>, plane: IntArray, w: Int, h: Int, band: Float = EDGE_BAND, full: Float = 30f, inner: List<Pt> = quad): Float {
+        val cx = inner.sumOf { it.x.toDouble() }.toFloat() / 4
+        val cy = inner.sumOf { it.y.toDouble() }.toFloat() / 4
+        var score = 0f
+        val steps = 24
+        val sides = if (quad.size == 2) 1 else 4
+        for (k in 0 until sides) {
+            val a = quad[k]
+            val b = quad[(k + 1) % quad.size]
+            val len = dist(a, b).coerceAtLeast(1f)
+            var nx = -(b.y - a.y) / len
+            var ny = (b.x - a.x) / len
+            if (nx * (cx - a.x) + ny * (cy - a.y) < 0) { nx = -nx; ny = -ny }
+            for (i in 0 until steps) {
+                val t = (i + 0.5f) / steps
+                val x = a.x + (b.x - a.x) * t
+                val y = a.y + (b.y - a.y) * t
+                val ox = (x - nx * band).roundToInt()
+                val oy = (y - ny * band).roundToInt()
+                if (ox < 0 || oy < 0 || ox >= w || oy >= h) { score += 0.5f; continue }
+                val ix = (x + nx * band).roundToInt().coerceIn(0, w - 1)
+                val iy = (y + ny * band).roundToInt().coerceIn(0, h - 1)
+                score += ((plane[iy * w + ix] - plane[oy * w + ox]) / full).coerceIn(-0.5f, 1f)
+            }
+        }
+        return max(0.01f, score / (sides * steps))
+    }
+
+    /**
+     * Helles Blatt auf dunklerem Grund: größte passende helle Fläche. Neben dem Otsu-Schwellwert werden Nachbarwerte
+     * probiert, weil Schatten auf dem Blatt einen niedrigeren und Lichtflecken auf dem Tisch einen höheren brauchen.
+     */
+    private fun byBrightness(plane: IntArray, w: Int, h: Int): List<List<Pt>> {
+        val (threshold, contrast) = otsu(plane)
         // Ohne deutlichen Helligkeitsunterschied zwischen Blatt und Hintergrund gibt es nichts zu erkennen.
-        if (contrast < MIN_CONTRAST) return null
-        val mask = BooleanArray(luma.size) { luma[it] > threshold }
-        return bestRegion(mask, w, h)
+        if (contrast < MIN_CONTRAST) return emptyList()
+        return THRESHOLD_FACTORS.mapNotNull { f ->
+            val t = threshold * f
+            bestRegion(BooleanArray(plane.size) { plane[it] > t }, w, h)
+        }
     }
 
     /**
@@ -208,29 +416,6 @@ object DocumentDetector {
             if (y < h - 1) push(i + w)
         }
         return seen
-    }
-
-    /** Entzerrt den Bereich innerhalb von [quad] zu einem geraden Rechteck. */
-    fun warp(src: Bitmap, quad: Quad, maxSide: Int = BitmapIO.MAX_SIDE): Bitmap {
-        if (quad.isFullFrame()) return src.copy(Bitmap.Config.ARGB_8888, true)
-        val p = quad.points.map { Pt(it.x * src.width, it.y * src.height) }
-        var outW = max(dist(p[0], p[1]), dist(p[3], p[2]))
-        var outH = max(dist(p[0], p[3]), dist(p[1], p[2]))
-        val scale = min(1f, maxSide / max(outW, outH))
-        outW *= scale
-        outH *= scale
-        val out = Bitmap.createBitmap(max(1, outW.roundToInt()), max(1, outH.roundToInt()), Bitmap.Config.ARGB_8888)
-        val matrix = Matrix()
-        matrix.setPolyToPoly(
-            floatArrayOf(p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y), 0,
-            floatArrayOf(0f, 0f, outW, 0f, outW, outH, 0f, outH), 0,
-            4,
-        )
-        Canvas(out).apply {
-            drawColor(Color.WHITE)
-            drawBitmap(src, matrix, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-        }
-        return out
     }
 
     // ------------------------------------------------------------------ Hilfen

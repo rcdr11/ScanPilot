@@ -109,6 +109,7 @@ import androidx.core.content.ContextCompat
 import de.rea.scanpilot.data.ScanMode
 import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.QrDecoder
+import de.rea.scanpilot.imaging.Raster
 import de.rea.scanpilot.imaging.Quad
 import de.rea.scanpilot.ui.common.BusyOverlay
 import de.rea.scanpilot.ui.common.appViewModel
@@ -243,7 +244,8 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                             vm.onFrame(null)
                             qr.decode(plane.buffer, plane.rowStride, image.width, image.height)?.let { vm.onQr(it) }
                         } else {
-                            vm.onFrame(DocumentDetector.detectYPlane(plane.buffer, plane.rowStride, image.width, image.height, rotation))
+                            val (y, u, v) = image.planes.map { Raster.Plane(it.buffer, it.rowStride, it.pixelStride) }
+                            vm.onFrame(DocumentDetector.detect(Raster.fromCamera(y, u, v, image.width, image.height, rotation, DocumentDetector.WORK)))
                         }
                     } catch (_: Exception) {
                         vm.onFrame(null)
