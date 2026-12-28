@@ -11,6 +11,7 @@ AutoName: ScanPilot
 
 RepoType: git
 Repo: https://github.com/rcdr11/ScanPilot.git
+Binaries: https://github.com/rcdr11/ScanPilot/releases/download/v%v/ScanPilot-%v.apk
 
 Builds:
   - versionName: 1.0.0
@@ -21,6 +22,8 @@ Builds:
       - yes
     gradleprops:
       - fdroid
+
+AllowedAPKSigningKeys: afa6d256729d39cc553bb3fd335c23ae6e964df21bdcb1bdbb9af986e4e8a0d7
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
