@@ -68,6 +68,9 @@ class DocumentStore(context: Context) {
     /** Unverändertes Ausgangsbild vor dem ersten nachträglichen Zuschnitt. */
     fun sourceFile(docId: String, pageId: String) = File(docDir(docId), "${pageId}_src.jpg")
 
+    /** Entwurf des mit KI neu erstellten Dokuments. */
+    fun rebuildFile(docId: String) = File(docDir(docId), "rebuild.json")
+
     fun pageFiles(docId: String, pageId: String) = listOf(
         originalFile(docId, pageId), processedFile(docId, pageId), overlayFile(docId, pageId),
         finalFile(docId, pageId), ocrFile(docId, pageId), sourceFile(docId, pageId),

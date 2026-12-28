@@ -48,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import de.rea.scanpilot.ai.ChatTurn
+import de.rea.scanpilot.data.AiContent
 import de.rea.scanpilot.ui.common.appViewModel
+import de.rea.scanpilot.ui.common.rememberAiGate
 
 private val quickPrompts = listOf(
     "Fasse das Dokument kurz zusammen.",
@@ -68,6 +70,7 @@ fun AssistantScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
     val preparing by vm.preparing.collectAsState()
     val settings by vm.settings.collectAsState()
     var input by remember { mutableStateOf("") }
+    val gate = rememberAiGate(docId, onSettings)
     val listState = rememberLazyListState()
     val busy = streaming != null || preparing
 
@@ -97,7 +100,7 @@ fun AssistantScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             quickPrompts.forEach { p ->
-                                SuggestionChip(onClick = { vm.send(p) }, enabled = !busy, label = { Text(p) })
+                                SuggestionChip(onClick = { gate.run(AiContent.TEXT) { vm.send(p) } }, enabled = !busy, label = { Text(p) })
                             }
                         }
                     }
@@ -111,7 +114,7 @@ fun AssistantScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
                             enabled = settings.hasApiKey,
                         )
                         IconButton(
-                            onClick = { vm.send(input); input = "" },
+                            onClick = { gate.run(AiContent.TEXT) { vm.send(input); input = "" } },
                             enabled = input.isNotBlank() && !busy && settings.hasApiKey,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Senden") }
                     }

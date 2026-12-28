@@ -100,8 +100,10 @@ import de.rea.scanpilot.pdf.PdfOptions
 import de.rea.scanpilot.ui.common.BusyOverlay
 import de.rea.scanpilot.ui.common.MoveToFolderDialog
 import de.rea.scanpilot.ui.common.PageImage
+import de.rea.scanpilot.ui.common.ReplaceTextDialog
 import de.rea.scanpilot.ui.common.ShareUtil
 import de.rea.scanpilot.ui.common.appViewModel
+import de.rea.scanpilot.ui.text.REPLACE_AI
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -113,6 +115,7 @@ fun DocumentScreen(
     onOpenPage: (pageId: String) -> Unit,
     onText: () -> Unit,
     onAssistant: () -> Unit,
+    onRebuild: () -> Unit,
     onSign: (pageId: String) -> Unit,
     onScanMore: (gallery: Boolean) -> Unit,
 ) {
@@ -130,6 +133,7 @@ fun DocumentScreen(
     var exportDialog by remember { mutableStateOf<ExportPreset?>(null) }
     var contact by remember { mutableStateOf<ContactCard?>(null) }
     var moveOpen by remember { mutableStateOf(false) }
+    var replaceOpen by remember { mutableStateOf(false) }
     val folders by vm.folders.collectAsState()
 
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(DocumentViewModel.MIME_PDF)) { uri ->
@@ -217,7 +221,9 @@ fun DocumentScreen(
                             MenuEntry(Icons.AutoMirrored.Filled.TextSnippet, "Als Text (.txt) teilen") { menuOpen = false; vm.exportText(ExportTarget.SHARE) }
                             MenuEntry(Icons.Default.Image, "Seiten als JPG teilen") { menuOpen = false; vm.shareImages() }
                             HorizontalDivider()
-                            MenuEntry(Icons.Default.FindInPage, "Text erneut erkennen") { menuOpen = false; vm.recognizeText(force = true) }
+                            MenuEntry(Icons.Default.FindInPage, "Text erneut erkennen") { menuOpen = false; if (current.pages.any { it.aiText }) replaceOpen = true else vm.recognizeText(force = true) }
+                            MenuEntry(Icons.Default.AutoAwesome, "Text mit KI lesen …") { menuOpen = false; onText() }
+                            MenuEntry(Icons.Default.AutoAwesome, "Neues Dokument mit KI …") { menuOpen = false; onRebuild() }
                             MenuEntry(Icons.Default.ContactPage, "Als Kontakt speichern") {
                                 menuOpen = false
                                 scope.launch { contact = vm.contactCard() }
@@ -277,6 +283,7 @@ fun DocumentScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(onClick = onAssistant, label = { Text("Zusammenfassen") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) })
+                        AssistChip(onClick = onRebuild, label = { Text("Neu erstellen") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) })
                         AssistChip(onClick = { exportDialog = ExportPreset.COMPRESS }, label = { Text("Komprimieren") }, leadingIcon = { Icon(Icons.Default.Compress, null, Modifier.size(18.dp)) })
                         AssistChip(onClick = { exportDialog = ExportPreset.PROTECT }, label = { Text("Schützen") }, leadingIcon = { Icon(Icons.Default.Lock, null, Modifier.size(18.dp)) })
                     }
@@ -318,6 +325,10 @@ fun DocumentScreen(
             moveOpen = false
             vm.moveToFolder(folder)
         }
+    }
+
+    if (replaceOpen) {
+        ReplaceTextDialog(REPLACE_AI, onDismiss = { replaceOpen = false }) { replaceOpen = false; vm.recognizeText(force = true) }
     }
 
     if (deleteOpen) {

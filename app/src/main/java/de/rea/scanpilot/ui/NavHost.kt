@@ -12,6 +12,7 @@ import de.rea.scanpilot.ui.editor.EditorScreen
 import de.rea.scanpilot.ui.home.HomeScreen
 import de.rea.scanpilot.ui.page.CropPageScreen
 import de.rea.scanpilot.ui.page.PageScreen
+import de.rea.scanpilot.ui.rebuild.RebuildScreen
 import de.rea.scanpilot.ui.scan.ScanScreen
 import de.rea.scanpilot.data.ScanMode
 import de.rea.scanpilot.ui.settings.SettingsScreen
@@ -69,6 +70,7 @@ fun ScanPilotNavHost() {
                 onOpenPage = { nav.navigate("page/$docId/$it") },
                 onText = { nav.navigate("text/$docId") },
                 onAssistant = { nav.navigate("ai/$docId") },
+                onRebuild = { nav.navigate("rebuild/$docId") },
                 onSign = { nav.navigate("edit/$docId/$it?sign=true") },
                 onScanMore = { gallery -> nav.navigate("scan?doc=$docId&gallery=$gallery") },
             )
@@ -101,7 +103,10 @@ fun ScanPilotNavHost() {
             )
         }
         composable("text/{docId}", listOf(docArg)) { entry ->
-            TextScreen(entry.arguments!!.getString("docId")!!, onBack = back)
+            TextScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings") })
+        }
+        composable("rebuild/{docId}", listOf(docArg)) { entry ->
+            RebuildScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings") })
         }
         composable("ai/{docId}", listOf(docArg)) { entry ->
             AssistantScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings") })

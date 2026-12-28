@@ -67,8 +67,8 @@ class PdfBuilder(private val store: DocumentStore) {
                     cs.drawImage(image, dx, dy, dw, dh)
                     if (options.searchable) {
                         val ocr = OcrResult.read(store.ocrFile(doc.id, page.id))
-                        if (page.textEdited && page.ocrText != null) {
-                            writePlainTextLayer(cs, font, encoder, page.ocrText, dx, dy, dw, dh)
+                        if ((page.textEdited || page.aiText) && page.ocrText != null) {
+                            writePlainTextLayer(cs, font, encoder, page.plainText, dx, dy, dw, dh)
                         } else if (ocr != null) {
                             writeTextLayer(cs, font, encoder, ocr, dx, dy, dw, dh)
                         }
@@ -110,7 +110,7 @@ class PdfBuilder(private val store: DocumentStore) {
         cs.endText()
     }
 
-    /** Für von Hand korrigierten Text: zeilenweise von oben, ebenfalls unsichtbar. */
+    /** Für von Hand korrigierten oder von Claude gelesenen Text (ohne Positionen): zeilenweise von oben, ebenfalls unsichtbar. */
     private fun writePlainTextLayer(
         cs: PDPageContentStream, font: PDFont, encoder: SafeEncoder, text: String,
         dx: Float, dy: Float, dw: Float, dh: Float,

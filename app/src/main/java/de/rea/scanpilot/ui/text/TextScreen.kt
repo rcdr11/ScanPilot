@@ -11,14 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,19 +43,46 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import de.rea.scanpilot.ai.AiMarks
+import de.rea.scanpilot.ai.AiTaskKind
 import de.rea.scanpilot.container
+import de.rea.scanpilot.data.AiContent
+import de.rea.scanpilot.data.Page
+import de.rea.scanpilot.ui.common.AiOutcomeCard
+import de.rea.scanpilot.ui.common.AiProgress
+import de.rea.scanpilot.ui.common.MarkHighlight
+import de.rea.scanpilot.ui.common.ReplaceTextDialog
 import de.rea.scanpilot.ui.common.ShareUtil
+import de.rea.scanpilot.ui.common.rememberAiGate
 import kotlinx.coroutines.launch
 
 /** Erkannten Text ansehen, kopieren, teilen und korrigieren (fließt in PDF-Textebene und Exporte ein). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TextScreen(docId: String, onBack: () -> Unit) {
+fun TextScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val c = context.container
     val doc by remember { c.store.observe(docId) }.collectAsState(c.store.get(docId))
     val running by c.repository.ocrRunning.collectAsState()
+    val aiRunning by c.aiTasks.running.collectAsState()
+    val aiOutcomes by c.aiTasks.outcomes.collectAsState()
+    val aiTask = aiRunning[docId]
     val scope = rememberCoroutineScope()
+    val gate = rememberAiGate(docId, onSettings)
+    val pages = doc?.pages.orEmpty()
+
+    /** Wartet auf die Rückfrage, weil vorhandener Text überschrieben würde. */
+    var replace by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+
+    fun readOnDevice() {
+        val action: () -> Unit = { scope.launch { c.repository.recognizeText(docId, force = true) } }
+        if (pages.any { it.aiText }) replace = REPLACE_AI to action else action()
+    }
+
+    fun readWithAi(targets: List<Page>) {
+        val action = { gate.run(AiContent.IMAGE) { c.aiTasks.readText(docId, targets.map { it.id }.toSet()) } }
+        if (targets.any { it.textEdited }) replace = "Deine Korrekturen gehen dabei verloren." to action else action()
+    }
 
     LaunchedEffect(docId) { if (doc?.ocrPending == true) c.repository.recognizeTextAsync(docId) }
 
@@ -64,30 +94,48 @@ fun TextScreen(docId: String, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = { copy(context, doc?.fullText.orEmpty()) }) { Icon(Icons.Default.ContentCopy, "Alles kopieren") }
                     IconButton(onClick = { ShareUtil.shareText(context, doc?.fullText.orEmpty()) }) { Icon(Icons.Default.Share, "Teilen") }
-                    IconButton(onClick = { scope.launch { c.repository.recognizeText(docId, force = true) } }) {
-                        Icon(Icons.Default.FindInPage, "Neu erkennen")
+                    IconButton(onClick = ::readOnDevice, enabled = aiTask == null) {
+                        Icon(Icons.Default.FindInPage, "Neu erkennen (auf dem Gerät)")
                     }
                 },
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (docId in running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (aiTask != null) AiProgress(aiTask) { c.aiTasks.cancel(docId) }
+            else if (docId in running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            aiOutcomes[docId]?.takeIf { it.kind == AiTaskKind.READ_TEXT }?.let { AiOutcomeCard(it) { c.aiTasks.dismissOutcome(docId) } }
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(doc?.pages.orEmpty(), key = { _, p -> p.id }) { index, page ->
+                item(key = "ai") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilledTonalButton(onClick = { readWithAi(pages) }, enabled = aiTask == null, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp))
+                            Text(if (pages.size > 1) "  Alle ${pages.size} Seiten mit KI lesen" else "  Mit KI lesen")
+                        }
+                        Text(
+                            "Für Fotos und Handschrift, wenn die Erkennung auf dem Gerät nicht reicht. Sendet das Bild der Seite an Anthropic.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                itemsIndexed(pages, key = { _, p -> p.id }) { index, page ->
                     var text by remember(page.id, page.ocrText) { mutableStateOf(page.ocrText.orEmpty()) }
                     val changed = text != page.ocrText.orEmpty()
+                    val uncertain = AiMarks.count(text)
                     Column {
+                        Text(
+                            "Seite ${index + 1}" + (if (page.aiText) " · mit KI gelesen" else "") + if (page.textEdited) " · korrigiert" else "",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Seite ${index + 1}" + if (page.textEdited) " · korrigiert" else "",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { copy(context, text) }) { Text("Kopieren") }
+                            TextButton(onClick = { copy(context, AiMarks.strip(text)) }) { Text("Kopieren") }
+                            if (pages.size > 1) {
+                                TextButton(onClick = { readWithAi(listOf(page)) }, enabled = aiTask == null) { Text("Mit KI lesen") }
+                            }
                             if (changed) {
                                 TextButton(onClick = { scope.launch { c.repository.updatePageText(docId, page.id, text) } }) {
                                     Text("Speichern")
@@ -98,15 +146,32 @@ fun TextScreen(docId: String, onBack: () -> Unit) {
                             value = text,
                             onValueChange = { text = it },
                             placeholder = { Text(if (page.ocrText == null) "Text wird erkannt …" else "Kein Text gefunden") },
+                            visualTransformation = MarkHighlight,
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 3,
                         )
+                        if (uncertain > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (uncertain == 1) "1 unsichere Stelle" else "$uncertain unsichere Stellen",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { text = AiMarks.strip(text) }) { Text("Stimmt so") }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+
+    replace?.let { (message, action) ->
+        ReplaceTextDialog(message, onDismiss = { replace = null }) { replace = null; action() }
+    }
 }
+
+const val REPLACE_AI = "Der mit KI gelesene Text wird durch die Erkennung auf dem Gerät ersetzt. Ihn erneut mit KI zu lesen, kostet wieder etwas."
 
 private fun copy(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

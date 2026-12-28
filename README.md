@@ -26,6 +26,8 @@ Alle Funktionen sind ohne Abo enthalten.
 | Ordner | Move | Ordner anlegen, umbenennen, auflösen; Dokumente verschieben und nach Ordner filtern |
 | QR-Codes | QR-Code-Scanner | QR-Modus in der Kamera, Links öffnen oder Inhalt kopieren (ZXing, offline) |
 | KI-Assistent (Add-on) | Zusammenfassen, Fragen | Claude API (eigener Schlüssel), Schnellaktionen, Streaming-Antworten |
+| KI-Texterkennung | – | Claude liest das Bild der Seite, für Fotos und Handschrift; unsichere Stellen werden markiert |
+| Neues Dokument mit KI | – | Claude schreibt die Seiten sauber ab, mit Überschriften, Listen und Tabellen; prüfen, korrigieren, als neue PDF (auch in Schreibschrift) oder Word-Datei speichern |
 
 ## Aufbau
 
@@ -35,7 +37,8 @@ app/src/main/java/de/rea/scanpilot/
 ├── imaging/     Kantenerkennung + Entzerrung, Filter, Beleuchtungskorrektur, Buch-/Ausweis-Modus, Bild-I/O
 ├── ocr/         Tesseract-Texterkennung, Visitenkarten-Parser
 ├── pdf/         PDF-Erzeugung mit Textebene/Komprimierung/Verschlüsselung (PDFBox), DOCX, PDF-Import, Druck
-├── ai/          KI-Assistent (Claude API)
+├── ai/          KI-Funktionen (Claude API): Assistent, Seiten lesen
+├── rebuild/     neu erstelltes Dokument: Gliederung, PDF- und Word-Ausgabe
 └── ui/          Jetpack-Compose-Oberfläche (Start, Scannen/Zuschneiden, Dokument, Seite, Editor, Text, KI, Unterschrift, Einstellungen)
 ```
 
@@ -71,7 +74,9 @@ der Bibliotheken stehen in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
   eigener Code; die Texterkennung nutzt Tesseract (Apache 2.0) mit den Sprachdaten `tessdata_fast` (Apache 2.0)
   unter `app/src/main/assets/tessdata`. QR-Codes liest ZXing (Apache 2.0, reine Java-Bibliothek – trotz des
   Paketnamens `com.google.zxing` kein Google-Dienst). Ansonsten nur AndroidX-Bibliotheken (Open Source).
-- Berechtigungen: Kamera (Scannen) und Internet (nur für den optionalen KI-Assistenten).
-- Der KI-Assistent ist optional. Er sendet den erkannten Text des geöffneten Dokuments an die Claude API von
-  Anthropic (Modell `claude-opus-5-5`); der API-Schlüssel liegt verschlüsselt auf dem Gerät.
-- Alle Scans bleiben lokal auf dem Gerät.
+- Berechtigungen: Kamera (Scannen) und Internet (nur für die optionalen KI-Funktionen).
+- Die KI-Funktionen sind optional und nutzen die Claude API von Anthropic (Modell `claude-opus-5-5`) mit deinem eigenen
+  API-Schlüssel, der verschlüsselt auf dem Gerät liegt. Der Assistent sendet den erkannten Text und den Titel des
+  geöffneten Dokuments, „Mit KI lesen“ und „Neues Dokument“ senden die Bilder der Seiten. Vor dem ersten Senden warnt
+  die App bei jedem Dokument und fragt nach, für Text und Bilder getrennt.
+- Ohne KI-Funktionen bleiben alle Scans lokal auf dem Gerät.

@@ -5,6 +5,9 @@ import android.content.Context
 import android.net.Uri
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import de.rea.scanpilot.ai.AiAssistant
+import de.rea.scanpilot.ai.AiTasks
+import de.rea.scanpilot.ai.ClaudeClient
+import de.rea.scanpilot.ai.PageReader
 import de.rea.scanpilot.data.DocumentRepository
 import de.rea.scanpilot.data.DocumentStore
 import de.rea.scanpilot.data.Settings
@@ -23,7 +26,9 @@ class AppContainer(context: Context) {
     val settings = Settings(context)
     val store = DocumentStore(context)
     val repository = DocumentRepository(context, store, settings, appScope)
-    val assistant = AiAssistant(settings)
+    private val claude = ClaudeClient({ settings.apiKey })
+    val assistant = AiAssistant(claude)
+    val aiTasks = AiTasks(PageReader(claude), repository, appScope)
     val signatures = SignatureStore(context)
     val incoming = MutableStateFlow<IncomingShare?>(null)
 }

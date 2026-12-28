@@ -16,5 +16,8 @@ ScanPilot turns your phone camera into a document scanner. Scanning, text recogn
 * Rotate, reorder and delete pages
 * Annotate, add text, place a signature
 
-<b>Optional AI assistant</b>
-The AI assistant is inactive unless you enter your own API key for Anthropic's Claude API. If you do, you can ask questions about a document, and the recognised text of that document is sent to Anthropic. This is a non-free service. All other features work offline.
+<b>Optional AI features</b>
+* Ask questions about a document, summarise or translate it
+* Read text from photos and handwriting with AI
+* Turn a scan into a new, cleanly typeset PDF or Word document
+They are inactive unless you enter your own API key for Anthropic's Claude API. The assistant sends the recognised text and the title of the document to Anthropic, the other two features send the page images. The app asks before the first transfer for each document. This is a non-free service. All other features work offline.

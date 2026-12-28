@@ -1,5 +1,6 @@
 package de.rea.scanpilot.data
 
+import de.rea.scanpilot.ai.AiMarks
 import de.rea.scanpilot.imaging.Pt
 import de.rea.scanpilot.imaging.Quad
 import de.rea.scanpilot.imaging.ScanFilter
@@ -15,6 +16,9 @@ enum class ScanMode(val label: String) {
     IMPORT("Import"),
 }
 
+/** Was eine KI-Funktion an Anthropic sendet; die Zustimmung gilt je Dokument und getrennt für Text und Bild. */
+enum class AiContent { TEXT, IMAGE }
+
 data class Page(
     val id: String,
     val filter: ScanFilter,
@@ -23,6 +27,8 @@ data class Page(
     val ocrText: String? = null,
     /** Nutzer hat den erkannten Text von Hand korrigiert. */
     val textEdited: Boolean = false,
+    /** Text stammt von Claude statt von Tesseract; unsichere Stellen sind mit [AiMarks] markiert. */
+    val aiText: Boolean = false,
     /** Ändert sich bei jeder Bildänderung, damit Vorschauen neu laden. */
     val version: Long = System.currentTimeMillis(),
     /** Zuschnitt relativ zum unveränderten Ausgangsbild; null = nie nachträglich zugeschnitten. */
@@ -31,12 +37,16 @@ data class Page(
     val brightness: Int = 0,
     val contrast: Int = 0,
 ) {
+    /** Erkannter Text ohne Markierungen, für Suche und Exporte. */
+    val plainText: String get() = AiMarks.strip(ocrText.orEmpty())
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("filter", filter.name)
         .put("hasOverlay", hasOverlay)
         .put("ocrText", ocrText ?: JSONObject.NULL)
         .put("textEdited", textEdited)
+        .put("aiText", aiText)
         .put("version", version)
         .put("brightness", brightness)
         .put("contrast", contrast)
@@ -54,6 +64,7 @@ data class Page(
             hasOverlay = o.optBoolean("hasOverlay"),
             ocrText = if (o.isNull("ocrText")) null else o.getString("ocrText"),
             textEdited = o.optBoolean("textEdited"),
+            aiText = o.optBoolean("aiText"),
             version = o.optLong("version"),
             crop = o.optJSONArray("crop")?.let { quadFrom(it) },
             brightness = o.optInt("brightness"),
@@ -72,9 +83,11 @@ data class ScanDocument(
     val starred: Boolean = false,
     /** null = in keinem Ordner. */
     val folder: String? = null,
+    /** Inhalte, deren Versand an Anthropic der Nutzer für dieses Dokument zugestimmt hat. */
+    val aiConsent: Set<AiContent> = emptySet(),
 ) {
     val fullText: String
-        get() = pages.mapNotNull { it.ocrText }.joinToString("\n\n")
+        get() = pages.filter { it.ocrText != null }.joinToString("\n\n") { it.plainText }
 
     val ocrPending: Boolean
         get() = pages.any { it.ocrText == null }
@@ -87,6 +100,7 @@ data class ScanDocument(
         .put("mode", mode.name)
         .put("starred", starred)
         .put("folder", folder ?: JSONObject.NULL)
+        .put("aiConsent", JSONArray(aiConsent.map { it.name }))
         .put("pages", JSONArray().apply { pages.forEach { put(it.toJson()) } })
 
     companion object {
@@ -100,6 +114,9 @@ data class ScanDocument(
                 mode = runCatching { ScanMode.valueOf(o.getString("mode")) }.getOrDefault(ScanMode.DOCUMENT),
                 starred = o.optBoolean("starred"),
                 folder = if (o.isNull("folder")) null else o.optString("folder").ifEmpty { null },
+                aiConsent = o.optJSONArray("aiConsent")?.let { a ->
+                    AiContent.entries.filter { c -> (0 until a.length()).any { a.optString(it) == c.name } }.toSet()
+                }.orEmpty(),
                 pages = (0 until arr.length()).map { Page.fromJson(arr.getJSONObject(it)) },
             )
         }

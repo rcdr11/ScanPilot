@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import de.rea.scanpilot.ai.AiMarks
 import de.rea.scanpilot.imaging.BitmapIO
 import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.Quad
@@ -18,6 +19,9 @@ import de.rea.scanpilot.pdf.PdfImporter
 import de.rea.scanpilot.pdf.PdfOptions
 import de.rea.scanpilot.pdf.PptxWriter
 import de.rea.scanpilot.pdf.XlsxWriter
+import de.rea.scanpilot.rebuild.RebuiltDocument
+import de.rea.scanpilot.rebuild.RebuiltDocxWriter
+import de.rea.scanpilot.rebuild.RebuiltPdfWriter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +32,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -78,7 +84,8 @@ class DocumentRepository(
     suspend fun addPages(docId: String, uris: List<Uri>) {
         val doc = store.get(docId) ?: return
         val newPages = withContext(Dispatchers.Default) { processShots(docId, uris, doc.mode) }
-        store.updateDoc(docId) { it.copy(pages = it.pages + newPages) }
+        // Die Zustimmung galt nur für die bisherigen Seiten.
+        store.updateDoc(docId) { it.copy(pages = it.pages + newPages, aiConsent = emptySet()) }
         if (settings.current.autoOcr) recognizeTextAsync(docId)
     }
 
@@ -151,7 +158,9 @@ class DocumentRepository(
             store.ocrFile(docId, pageId).delete()
         }
         store.updatePage(docId, pageId) {
-            it.copy(ocrText = null, textEdited = false, crop = it.crop?.rotated(degrees), version = System.currentTimeMillis())
+            val rotated = it.copy(crop = it.crop?.rotated(degrees), version = System.currentTimeMillis())
+            // Text von Claude hängt nicht an der Lage und hat Geld gekostet, er bleibt erhalten.
+            if (it.aiText) rotated else rotated.copy(ocrText = null, textEdited = false)
         }
         if (settings.current.autoOcr) recognizeTextAsync(docId)
     }
@@ -179,7 +188,7 @@ class DocumentRepository(
             recomposite(docId, pageId)
         }
         store.updatePage(docId, pageId) {
-            it.copy(crop = quad, hasOverlay = false, ocrText = null, textEdited = false, version = System.currentTimeMillis())
+            it.copy(crop = quad, hasOverlay = false, ocrText = null, textEdited = false, aiText = false, version = System.currentTimeMillis())
         }
         if (settings.current.autoOcr) recognizeTextAsync(docId)
     }
@@ -268,7 +277,8 @@ class DocumentRepository(
 
     suspend fun recognizeText(docId: String, force: Boolean = false) = ocrMutex.withLock {
         val doc = store.get(docId) ?: return@withLock
-        val todo = doc.pages.filter { force || it.ocrText == null }
+        // Seiten mit Text von Claude brauchen Tesseract nur noch für die Zeilenpositionen („Text ändern“).
+        val todo = doc.pages.filter { force || it.ocrText == null || (it.aiText && !store.ocrFile(docId, it.id).exists()) }
         if (todo.isEmpty()) return@withLock
         _ocrRunning.update { it + docId }
         try {
@@ -278,7 +288,9 @@ class DocumentRepository(
                     try { ocr.recognize(bmp) } finally { bmp.recycle() }
                 }
                 withContext(Dispatchers.IO) { store.ocrFile(docId, page.id).writeText(result.toJson().toString()) }
-                store.updatePage(docId, page.id) { it.copy(ocrText = result.text, textEdited = false) }
+                store.updatePage(docId, page.id) {
+                    if (it.aiText && !force) it else it.copy(ocrText = result.text, textEdited = false, aiText = false)
+                }
             }
         } finally {
             _ocrRunning.update { it - docId }
@@ -288,16 +300,80 @@ class DocumentRepository(
     /** Ersetzt einzelne erkannte Zeilen (nach „Text ändern“ im Editor) in Textebene und Suchindex. */
     suspend fun replaceOcrLines(docId: String, pageId: String, replacements: Map<Int, String>) {
         val file = store.ocrFile(docId, pageId)
-        val updated = withContext(Dispatchers.IO) {
+        val (old, updated) = withContext(Dispatchers.IO) {
             val ocr = OcrResult.read(file) ?: return@withContext null
             val lines = ocr.lines.mapIndexed { i, l -> replacements[i]?.let { l.copy(text = it) } ?: l }
-            ocr.copy(lines = lines, text = lines.joinToString("\n") { it.text }).also { file.writeText(it.toJson().toString()) }
+            ocr to ocr.copy(lines = lines, text = lines.joinToString("\n") { it.text }).also { file.writeText(it.toJson().toString()) }
         } ?: return
-        store.updatePage(docId, pageId) { it.copy(ocrText = updated.text, textEdited = false) }
+        store.updatePage(docId, pageId) { page ->
+            if (page.aiText) {
+                val text = replacements.entries.fold(page.ocrText.orEmpty()) { text, (i, new) ->
+                    old.lines.getOrNull(i)?.let { replaceSimilarLine(text, it.text, new) } ?: text
+                }
+                page.copy(ocrText = text)
+            } else {
+                page.copy(ocrText = updated.text, textEdited = false)
+            }
+        }
     }
 
     suspend fun updatePageText(docId: String, pageId: String, text: String) =
         store.updatePage(docId, pageId) { it.copy(ocrText = text, textEdited = true) }
+
+    // ---------------------------------------------------------------- KI
+
+    suspend fun grantAiConsent(docId: String, content: AiContent) =
+        store.updateDoc(docId) { it.copy(aiConsent = it.aiConsent + content) }
+
+    /** Übernimmt den von Claude gelesenen Text, sofern die Seite inzwischen nicht verändert wurde. */
+    suspend fun setAiText(docId: String, pageId: String, version: Long, text: String): Boolean {
+        var applied = false
+        store.updatePage(docId, pageId) {
+            if (it.version != version) return@updatePage it
+            applied = true
+            it.copy(ocrText = text, textEdited = false, aiText = true)
+        }
+        return applied
+    }
+
+    /**
+     * Seitenbild für Claude: der ungefilterte Zuschnitt, weil Filter feine Schrift verschlucken können. Mit Anmerkungen
+     * die fertige Seite, damit abgedeckte Stellen abgedeckt bleiben. Neu gespeichert, also ohne Metadaten der Kamera.
+     */
+    suspend fun aiImage(docId: String, page: Page): ByteArray = withContext(Dispatchers.Default) {
+        val file = if (page.hasOverlay) store.finalFile(docId, page.id) else store.originalFile(docId, page.id)
+        val bmp = BitmapIO.decodeFile(file, maxSide = AI_IMAGE_SIDE)
+        try {
+            ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    suspend fun loadRebuild(docId: String): RebuiltDocument? = withContext(Dispatchers.IO) {
+        if (store.get(docId) == null) return@withContext null
+        store.rebuildFile(docId).takeIf { it.exists() }
+            ?.let { file -> runCatching { RebuiltDocument.fromJson(JSONObject(file.readText())) }.getOrNull() }
+    }
+
+    suspend fun saveRebuild(docId: String, rebuilt: RebuiltDocument) = withContext(Dispatchers.IO) {
+        // Nach dem Löschen des Dokuments nichts mehr anlegen.
+        if (store.get(docId) == null) return@withContext
+        val file = store.rebuildFile(docId)
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(rebuilt.toJson().toString())
+        if (!tmp.renameTo(file)) { tmp.copyTo(file, overwrite = true); tmp.delete() }
+    }
+
+    suspend fun exportRebuild(docId: String, rebuilt: RebuiltDocument, word: Boolean, keepMarks: Boolean): File {
+        val doc = store.get(docId) ?: error("Dokument nicht gefunden")
+        val out = File(exportDir, safeName(doc.title) + " (neu)" + if (word) ".docx" else ".pdf")
+        val blocks = rebuilt.blocks.map { b -> b.mapText { AiMarks.render(it, keepMarks) } }
+        withContext(Dispatchers.IO) {
+            if (word) RebuiltDocxWriter.write(blocks, rebuilt.style, out) else RebuiltPdfWriter.write(blocks, rebuilt.style, out)
+        }
+        return out
+    }
 
     // ---------------------------------------------------------------- Export
 
@@ -312,7 +388,7 @@ class DocumentRepository(
         recognizeText(docId)
         val doc = store.get(docId) ?: error("Dokument nicht gefunden")
         val out = File(exportDir, safeName(doc.title) + ".docx")
-        withContext(Dispatchers.IO) { DocxWriter.write(doc.title, doc.pages.map { it.ocrText.orEmpty() }, out) }
+        withContext(Dispatchers.IO) { DocxWriter.write(doc.title, doc.pages.map { it.plainText }, out) }
         return out
     }
 
@@ -320,7 +396,7 @@ class DocumentRepository(
         recognizeText(docId)
         val doc = store.get(docId) ?: error("Dokument nicht gefunden")
         val out = File(exportDir, safeName(doc.title) + ".xlsx")
-        withContext(Dispatchers.IO) { XlsxWriter.write(doc.pages.map { it.ocrText.orEmpty() }, out) }
+        withContext(Dispatchers.IO) { XlsxWriter.write(doc.pages.map { it.plainText }, out) }
         return out
     }
 
@@ -333,7 +409,7 @@ class DocumentRepository(
                 val file = store.finalFile(docId, page.id)
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
-                PptxWriter.Slide(file, bounds.outWidth, bounds.outHeight, page.ocrText.orEmpty())
+                PptxWriter.Slide(file, bounds.outWidth, bounds.outHeight, page.plainText)
             }
             PptxWriter.write(slides, out)
         }
@@ -346,7 +422,7 @@ class DocumentRepository(
         val out = File(exportDir, safeName(doc.title) + ".txt")
         withContext(Dispatchers.IO) {
             out.writeText(
-                doc.pages.mapIndexed { i, p -> "--- Seite ${i + 1} ---\n${p.ocrText.orEmpty()}" }.joinToString("\n\n"),
+                doc.pages.mapIndexed { i, p -> "--- Seite ${i + 1} ---\n${p.plainText}" }.joinToString("\n\n"),
             )
         }
         return out
@@ -380,4 +456,32 @@ class DocumentRepository(
     }.getOrNull()
 
     fun safeName(title: String) = title.replace(Regex("""[\\/:*?"<>|]"""), "_").trim().ifEmpty { "Scan" }.take(80)
+
+    companion object {
+        /** Größte Kantenlänge, die Claude ohne Verkleinern auswertet. */
+        private const val AI_IMAGE_SIDE = 2576
+    }
+}
+
+/** Ersetzt die Zeile, die [old] am ähnlichsten ist; ohne ausreichend ähnliche Zeile bleibt der Text unverändert. */
+internal fun replaceSimilarLine(text: String, old: String, new: String): String {
+    val lines = text.lines()
+    val best = lines.indices.maxByOrNull { similarity(AiMarks.strip(lines[it]), old) } ?: return text
+    if (similarity(AiMarks.strip(lines[best]), old) < 0.6) return text
+    return lines.toMutableList().also { it[best] = new }.joinToString("\n")
+}
+
+/** 1 = gleich, 0 = völlig verschieden (Levenshtein-Abstand relativ zur Länge). */
+private fun similarity(a: String, b: String): Double {
+    if (a.isEmpty() || b.isEmpty()) return 0.0
+    var prev = IntArray(b.length + 1) { it }
+    for (i in 1..a.length) {
+        val row = IntArray(b.length + 1)
+        row[0] = i
+        for (j in 1..b.length) {
+            row[j] = minOf(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+        }
+        prev = row
+    }
+    return 1.0 - prev[b.length].toDouble() / maxOf(a.length, b.length)
 }

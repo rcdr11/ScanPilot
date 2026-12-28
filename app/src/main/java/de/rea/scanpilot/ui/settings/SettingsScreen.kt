@@ -38,7 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import de.rea.scanpilot.ai.AiAssistant
+import de.rea.scanpilot.ai.ClaudeClient
 import de.rea.scanpilot.container
 import de.rea.scanpilot.imaging.ScanFilter
 import de.rea.scanpilot.pdf.CompressionLevel
@@ -88,11 +88,13 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
             )
             HorizontalDivider()
 
-            Section("KI-Assistent")
+            Section("KI-Funktionen")
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Zusammenfassungen und Fragen zu Dokumenten laufen über die Claude API (Modell ${AiAssistant.MODEL}). " +
-                        "Dabei wird nur der erkannte Text des jeweiligen Dokuments übertragen. " +
+                    "Diese Funktionen laufen über die Claude API von Anthropic (Modell ${ClaudeClient.MODEL}) und nur, wenn du sie startest. " +
+                        "Zusammenfassungen und Fragen übertragen den erkannten Text und den Titel des Dokuments. " +
+                        "„Mit KI lesen“ und „Neues Dokument“ übertragen die Bilder der Seiten. " +
+                        "Vor dem ersten Senden fragt ScanPilot bei jedem Dokument nach. " +
                         "Den API-Schlüssel erhältst du in der Claude Console; er wird verschlüsselt auf dem Gerät gespeichert.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -122,8 +124,8 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
             Section("Über")
             Text(
                 "ScanPilot 1.0 – alle Funktionen inklusive: Scannen mit Kantenerkennung, Texterkennung, durchsuchbare PDFs, " +
-                    "Kombinieren, Komprimieren, Passwortschutz, Word-Export, Ausfüllen & Unterschreiben, Visitenkarten und KI-Assistent. " +
-                    "Scans bleiben auf dem Gerät.",
+                    "Kombinieren, Komprimieren, Passwortschutz, Word-Export, Ausfüllen & Unterschreiben, Visitenkarten und KI-Funktionen. " +
+                    "Scans bleiben auf dem Gerät, solange du keine KI-Funktion nutzt.",
                 Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodySmall,
             )

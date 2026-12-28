@@ -1,6 +1,6 @@
 AntiFeatures:
   NonFreeNet:
-    en-US: The optional AI assistant uses Anthropic's Claude API with the user's own key.
+    en-US: The optional AI features use Anthropic's Claude API with the user's own key.
 Categories:
   - OCR
 License: GPL-3.0-or-later

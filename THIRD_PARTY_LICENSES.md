@@ -14,6 +14,6 @@ ScanPilot enthält nur freie Bibliotheken und Daten. Alle Lizenzen passen sowohl
 | PdfBox-Android | PDF-Erzeugung | Apache-2.0 |
 | Bouncy Castle | PDF-Verschlüsselung | Bouncy Castle Licence (MIT-artig) |
 | Tink (über androidx.security) | Schlüsselablage | Apache-2.0 |
-| Anthropic Java SDK | optionaler KI-Assistent | Apache-2.0 laut Repository, MIT laut Maven-Paket |
+| Anthropic Java SDK | optionale KI-Funktionen | Apache-2.0 laut Repository, MIT laut Maven-Paket |
 | OkHttp, Okio, Jackson, ClassMate, JSON Schema Generator, Swagger Annotations, Apache HttpComponents, JSpecify, Error Prone Annotations | vom Anthropic SDK benötigt | Apache-2.0 |
 | SLF4J, Standard Webhooks | vom Anthropic SDK benötigt | MIT |

@@ -16,5 +16,8 @@ ScanPilot macht aus der Handykamera einen Dokumentenscanner. Scannen, Texterkenn
 * Seiten drehen, sortieren und löschen
 * Markieren, Text einfügen, Unterschrift setzen
 
-<b>Optionaler KI-Assistent</b>
-Der KI-Assistent ist ohne eigenen API-Schlüssel inaktiv. Wer einen Schlüssel für die Claude API von Anthropic einträgt, kann Fragen zu einem Dokument stellen. Dann wird der erkannte Text dieses Dokuments an Anthropic gesendet. Dieser Dienst ist nicht frei. Alle anderen Funktionen arbeiten ohne Internet.
+<b>Optionale KI-Funktionen</b>
+* Fragen zu einem Dokument stellen, zusammenfassen oder übersetzen lassen
+* Text aus Fotos und Handschrift mit KI lesen
+* Aus einem Scan ein neues, sauber gesetztes Dokument als PDF oder Word-Datei erstellen
+Sie sind ohne eigenen API-Schlüssel für die Claude API von Anthropic inaktiv. Der Assistent sendet den erkannten Text und den Titel des Dokuments an Anthropic, die beiden anderen Funktionen senden die Bilder der Seiten. Vor dem ersten Senden fragt die App bei jedem Dokument nach. Dieser Dienst ist nicht frei. Alle anderen Funktionen arbeiten ohne Internet.

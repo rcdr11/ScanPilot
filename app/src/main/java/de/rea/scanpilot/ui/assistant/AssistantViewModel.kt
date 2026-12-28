@@ -28,9 +28,8 @@ class AssistantViewModel(private val c: AppContainer, private val docId: String)
                 c.repository.recognizeText(docId)
                 preparing.value = false
                 val doc = c.store.get(docId) ?: return@launch
-                val pagedText = doc.pages.mapIndexed { i, p -> "[Seite ${i + 1}]\n${p.ocrText.orEmpty()}" }.joinToString("\n\n")
                 streaming.value = ""
-                val answer = c.assistant.ask(doc.title, if (doc.fullText.isBlank()) "" else pagedText, history) { partial ->
+                val answer = c.assistant.ask(doc, history) { partial ->
                     streaming.value = partial
                 }
                 turns.value = history + ChatTurn(fromUser = false, text = answer)
