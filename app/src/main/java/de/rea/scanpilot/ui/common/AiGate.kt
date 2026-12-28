@@ -68,7 +68,7 @@ fun rememberAiGate(docId: String, onSettings: () -> Unit): AiGate {
                     when (request.content) {
                         AiContent.TEXT -> {
                             Text("Der erkannte Text aller Seiten, der Titel und deine Fragen werden über das Internet an Anthropic gesendet, den Anbieter der KI Claude.")
-                            Text("Die Bilder der Seiten bleiben auf dem Gerät.")
+                            Text("Die Bilder der Seiten werden dabei nicht gesendet.")
                         }
                         AiContent.IMAGE -> {
                             Text("Die Bilder der Seiten werden über das Internet an Anthropic gesendet, den Anbieter der KI Claude.")

@@ -64,6 +64,8 @@ object RebuiltPdfWriter {
             typeface = if (isBold) bold else regular
             isLinearText = true
             isSubpixelText = true
+            // Ligaturen der Schreibschrift lassen sich im PDF nicht als einzelne Buchstaben suchen und kopieren.
+            fontFeatureSettings = "'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0"
         }
 
         private fun layout(text: String, paint: TextPaint, width: Float, right: Boolean = false): StaticLayout =
