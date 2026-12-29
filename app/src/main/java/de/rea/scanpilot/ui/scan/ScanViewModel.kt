@@ -128,9 +128,13 @@ class ScanViewModel(
 
     fun onCaptured(file: File) {
         capturing = false
-        addSource(Uri.fromFile(file), liveQuad.value)
-        val limit = shotLimit
-        if (limit > 0 && shots.value.size >= limit) phase.value = ScanPhase.REVIEW
+        val added = addSource(Uri.fromFile(file), liveQuad.value)
+        viewModelScope.launch {
+            // Erst wenn die Aufnahme in der Liste steht, ist klar, ob Vorder- und Rückseite vollständig sind.
+            added.join()
+            val limit = shotLimit
+            if (limit > 0 && shots.value.size >= limit) phase.value = ScanPhase.REVIEW
+        }
     }
 
     fun addGallery(uris: List<Uri>) {

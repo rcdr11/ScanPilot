@@ -57,7 +57,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -102,6 +101,7 @@ import de.rea.scanpilot.ui.common.InputDialog
 import de.rea.scanpilot.ui.common.MoveToFolderDialog
 import de.rea.scanpilot.ui.common.PageImage
 import de.rea.scanpilot.ui.common.ReplaceTextDialog
+import de.rea.scanpilot.ui.common.ScreenMenu
 import de.rea.scanpilot.ui.common.ShareUtil
 import de.rea.scanpilot.ui.common.appViewModel
 import de.rea.scanpilot.ui.text.REPLACE_AI
@@ -200,7 +200,7 @@ fun DocumentScreen(
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Mehr") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        ScreenMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             MenuEntry(Icons.Default.Edit, "Umbenennen") { menuOpen = false; renameOpen = true }
                             MenuEntry(Icons.AutoMirrored.Filled.DriveFileMove, "In Ordner verschieben …") { menuOpen = false; moveOpen = true }
                             MenuEntry(if (current.starred) Icons.Default.Star else Icons.Default.StarBorder, if (current.starred) "Markierung entfernen" else "Markieren") {
@@ -317,7 +317,7 @@ fun DocumentScreen(
         InputDialog(
             onDismissRequest = { renameOpen = false },
             title = { Text("Umbenennen") },
-            text = { OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true) },
+            text = { OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(), singleLine = true) },
             confirmButton = { TextButton(onClick = { vm.rename(title); renameOpen = false }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("Abbrechen") } },
         )

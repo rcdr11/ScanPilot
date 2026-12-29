@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +59,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -83,6 +83,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +105,7 @@ import de.rea.scanpilot.ui.common.FolderNameDialog
 import de.rea.scanpilot.ui.common.InputDialog
 import de.rea.scanpilot.ui.common.MoveToFolderDialog
 import de.rea.scanpilot.ui.common.PageImage
+import de.rea.scanpilot.ui.common.ScreenMenu
 import de.rea.scanpilot.ui.common.appViewModel
 import java.text.DateFormat
 import java.util.Date
@@ -155,6 +157,15 @@ fun HomeScreen(
             // Bilder gehen wie beim Galerie-Import zuerst durch das Zuschneiden, sonst bleibt der Tisch im Dokument.
             if (it.isPdf) vm.importSharedPdf(it) else onSharedImages(it.uris)
         }
+    }
+    // Die Liste hält sonst ihre alte Stelle, und ein gerade gescanntes Dokument läge unsichtbar darüber.
+    val listState = rememberLazyListState()
+    val newest = items.firstOrNull()?.doc?.id
+    var shownNewest by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(newest) {
+        if (newest == null) return@LaunchedEffect
+        if (shownNewest != null && shownNewest != newest) listState.scrollToItem(0)
+        shownNewest = newest
     }
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
 
@@ -236,7 +247,7 @@ fun HomeScreen(
                             {
                                 Box {
                                     Icon(Icons.Default.ArrowDropDown, "Ordner bearbeiten", Modifier.size(18.dp))
-                                    DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+                                    ScreenMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
                                         DropdownMenuItem(text = { Text("Umbenennen") }, onClick = { folderMenu = false; renameFolderOpen = true })
                                         DropdownMenuItem(
                                             text = { Text("Ordner auflösen") },
@@ -259,7 +270,7 @@ fun HomeScreen(
             if (items.isEmpty()) {
                 EmptyState(searching = query.isNotBlank(), filter = filter)
             } else {
-                LazyColumn(contentPadding = PaddingValues(bottom = 96.dp, top = 8.dp)) {
+                LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 96.dp, top = 8.dp)) {
                     items(items, key = { it.doc.id }) { item ->
                         val doc = item.doc
                         val selected = doc.id in selection
@@ -383,7 +394,7 @@ fun HomeScreen(
                 Column {
                     Text("Die ${selection.size} ausgewählten Dokumente werden in der Reihenfolge der Liste zu einem neuen Dokument zusammengeführt. Die Originale bleiben erhalten.")
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Titel") }, singleLine = true)
+                    OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Titel") }, singleLine = true)
                 }
             },
             confirmButton = {

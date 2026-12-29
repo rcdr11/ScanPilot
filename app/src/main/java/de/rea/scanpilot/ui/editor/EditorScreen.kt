@@ -326,7 +326,7 @@ fun EditorScreen(
                     value = field,
                     onValueChange = { field = it },
                     singleLine = true,
-                    modifier = Modifier.focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
             },
             confirmButton = {
@@ -346,7 +346,7 @@ fun EditorScreen(
         InputDialog(
             onDismissRequest = { pendingText = null },
             title = { Text("Text einfügen") },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("z. B. Name, Datum, Ort") }) },
+            text = { OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("z. B. Name, Datum, Ort") }) },
             confirmButton = {
                 TextButton(onClick = {
                     if (text.isNotBlank()) vm.add(Mark.Label(pos, text, penColors[colorIndex % penColors.size], 0.03f * sizeFactor))

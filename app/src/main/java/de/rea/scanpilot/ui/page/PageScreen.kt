@@ -58,7 +58,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +71,6 @@ import de.rea.scanpilot.imaging.ScanFilter
 import de.rea.scanpilot.ui.common.PageImage
 import de.rea.scanpilot.ui.common.appViewModel
 import de.rea.scanpilot.ui.document.DocumentViewModel
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,7 +94,6 @@ fun PageScreen(
     }
     val startIndex = remember { pages.indexOfFirst { it.id == startPageId }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = startIndex) { pages.size }
-    val scope = rememberCoroutineScope()
     var showFilters by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val page = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
@@ -169,14 +166,10 @@ fun PageScreen(
                         Tool(Icons.Default.Draw, "Bearbeiten") { onEdit(page.id) }
                         Tool(Icons.Default.TextFields, "Text") { onText() }
                         Tool(Icons.Default.ChevronLeft, "Früher") {
-                            val target = (pager.currentPage - 1).coerceAtLeast(0)
                             pageVm.move(page.id, -1)
-                            scope.launch { pager.scrollToPage(target) }
                         }
                         Tool(Icons.Default.ChevronRight, "Später") {
-                            val target = (pager.currentPage + 1).coerceAtMost(pages.lastIndex)
                             pageVm.move(page.id, 1)
-                            scope.launch { pager.scrollToPage(target) }
                         }
                     }
                 }
