@@ -442,7 +442,7 @@ private fun EmptyState(searching: Boolean, filter: HomeFilter) {
     val (title, text) = when {
         searching -> "Keine Treffer" to "Die Suche umfasst Titel und erkannten Text" + if (filter == HomeFilter.All) " aller Dokumente." else " der Dokumente in dieser Auswahl."
         filter == HomeFilter.Starred -> "Nichts markiert" to "Tippe bei einem Dokument auf den Stern, um es hier wiederzufinden."
-        filter is HomeFilter.Folder -> "Dieser Ordner ist leer" to "Halte unter „Alle“ ein Dokument gedrückt und verschiebe es über das Ordner-Symbol hierher."
+        filter is HomeFilter.Folder -> "Dieser Ordner ist leer" to "Neue Scans landen jetzt hier. Vorhandene Dokumente hältst du unter „Alle“ gedrückt und verschiebst sie über das Ordner-Symbol."
         else -> "Noch keine Scans" to "Tippe auf „Scannen“, um ein Dokument, Whiteboard, Buch, einen Ausweis oder eine Visitenkarte zu erfassen."
     }
     Column(

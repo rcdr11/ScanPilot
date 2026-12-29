@@ -67,7 +67,11 @@ class AiTasks(
             readPages[key] ?: reader.readStructure(repository.aiImage(docId, page)).also { readPages[key] = it }
         }
         val blocks = RebuiltParser.join(pages.map { RebuiltParser.parse(it) })
-        if (blocks.isEmpty()) throw AiException("Auf den Seiten wurde kein Text gefunden.")
+        if (blocks.isEmpty()) {
+            // Leere Ergebnisse nicht aufheben, sonst fragt ein zweiter Versuch gar nicht mehr nach.
+            keys.forEach { readPages.remove(it) }
+            throw AiException("Auf den Seiten wurde kein Text gefunden.")
+        }
         val style = repository.loadRebuild(docId)?.style ?: RebuiltDocument.Style.PLAIN
         repository.saveRebuild(docId, RebuiltDocument(blocks, style))
         keys.forEach { readPages.remove(it) }

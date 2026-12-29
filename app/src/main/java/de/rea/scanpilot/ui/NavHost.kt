@@ -91,7 +91,7 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
                     onGone = toHome,
                     onOpenPage = { nav.navigate("page/$docId/$it") },
                     onText = { nav.navigate("text/$docId") },
-                    onAssistant = { nav.navigate("ai/$docId") },
+                    onAssistant = { summarize -> nav.navigate("ai/$docId?summarize=$summarize") },
                     onRebuild = { nav.navigate("rebuild/$docId") },
                     onSign = { nav.navigate("edit/$docId/$it?sign=true") },
                     onScanMore = { gallery -> nav.navigate("scan?doc=$docId&gallery=$gallery") },
@@ -133,22 +133,22 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
         }
         composable("text/{docId}", listOf(docArg)) { entry ->
             CutoutSafe {
-                TextScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings") })
+                TextScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings?ai=true") })
             }
         }
         composable("rebuild/{docId}", listOf(docArg)) { entry ->
             CutoutSafe {
-                RebuildScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings") })
+                RebuildScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings?ai=true") })
             }
         }
-        composable("ai/{docId}", listOf(docArg)) { entry ->
+        composable("ai/{docId}?summarize={summarize}", listOf(docArg, navArgument("summarize") { type = NavType.BoolType; defaultValue = false })) { entry ->
             CutoutSafe {
-                AssistantScreen(entry.arguments!!.getString("docId")!!, onBack = back, onSettings = { nav.navigate("settings") })
+                AssistantScreen(entry.arguments!!.getString("docId")!!, entry.arguments!!.getBoolean("summarize"), onBack = back, onSettings = { nav.navigate("settings?ai=true") })
             }
         }
-        composable("settings") {
+        composable("settings?ai={ai}", listOf(navArgument("ai") { type = NavType.BoolType; defaultValue = false })) { entry ->
             CutoutSafe {
-                SettingsScreen(onBack = back, onSignature = { nav.navigate("signature") })
+                SettingsScreen(showAi = entry.arguments!!.getBoolean("ai"), onBack = back, onSignature = { nav.navigate("signature") })
             }
         }
         composable("signature") {

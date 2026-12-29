@@ -13,6 +13,7 @@ class AssistantViewModel(private val c: AppContainer, private val docId: String)
     val error = MutableStateFlow<String?>(null)
     val preparing = MutableStateFlow(false)
     val settings = c.settings.state
+    val input = MutableStateFlow("")
 
     val busy: Boolean get() = streaming.value != null || preparing.value
 
@@ -36,6 +37,7 @@ class AssistantViewModel(private val c: AppContainer, private val docId: String)
             } catch (e: Exception) {
                 // Frage zurücknehmen, damit der Verlauf abwechselnd Nutzer/Assistent bleibt.
                 turns.value = history.dropLast(1)
+                if (input.value.isBlank()) input.value = q
                 error.value = e.message ?: "Unbekannter Fehler"
             } finally {
                 preparing.value = false

@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,17 +63,26 @@ private val quickPrompts = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AssistantScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
+fun AssistantScreen(docId: String, summarize: Boolean, onBack: () -> Unit, onSettings: () -> Unit) {
     val vm = appViewModel(key = "ai-$docId") { AssistantViewModel(it, docId) }
     val turns by vm.turns.collectAsState()
     val streaming by vm.streaming.collectAsState()
     val error by vm.error.collectAsState()
     val preparing by vm.preparing.collectAsState()
     val settings by vm.settings.collectAsState()
-    var input by remember { mutableStateOf("") }
+    val input by vm.input.collectAsState()
     val gate = rememberAiGate(docId, onSettings)
     val listState = rememberLazyListState()
     val busy = streaming != null || preparing
+
+    // „Zusammenfassen“ legt sofort los; die Nachfrage vor dem Senden kommt trotzdem zuerst.
+    var started by rememberSaveable { mutableStateOf(!summarize) }
+    LaunchedEffect(settings.hasApiKey) {
+        if (!started && settings.hasApiKey) {
+            started = true
+            gate.run(AiContent.TEXT) { vm.send(quickPrompts.first()) }
+        }
+    }
 
     LaunchedEffect(turns.size, streaming?.length) {
         val count = turns.size + (if (streaming != null) 1 else 0)
@@ -107,14 +117,14 @@ fun AssistantScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = input,
-                            onValueChange = { input = it },
+                            onValueChange = { vm.input.value = it },
                             placeholder = { Text("Frage zum Dokument stellen …") },
                             modifier = Modifier.weight(1f),
                             maxLines = 4,
                             enabled = settings.hasApiKey,
                         )
                         IconButton(
-                            onClick = { gate.run(AiContent.TEXT) { vm.send(input); input = "" } },
+                            onClick = { gate.run(AiContent.TEXT) { val question = input; vm.input.value = ""; vm.send(question) } },
                             enabled = input.isNotBlank() && !busy && settings.hasApiKey,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Senden") }
                     }
@@ -181,6 +191,7 @@ private fun Bubble(turn: ChatTurn) {
                     )
                     .padding(12.dp),
                 style = MaterialTheme.typography.bodyMedium,
+                color = if (turn.fromUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

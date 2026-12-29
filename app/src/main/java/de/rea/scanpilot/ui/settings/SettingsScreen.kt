@@ -1,15 +1,17 @@
 package de.rea.scanpilot.ui.settings
 
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,15 +31,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import de.rea.scanpilot.ai.ClaudeClient
@@ -45,13 +52,25 @@ import de.rea.scanpilot.container
 import de.rea.scanpilot.imaging.ScanFilter
 import de.rea.scanpilot.pdf.CompressionLevel
 import de.rea.scanpilot.pdf.PageSize
+import kotlin.math.roundToInt
 
+/** [showAi]: gleich beim API-Schlüssel beginnen, wenn eine KI-Funktion hierher geschickt hat. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
+fun SettingsScreen(showAi: Boolean, onBack: () -> Unit, onSignature: () -> Unit) {
     val settings = LocalContext.current.container.settings
     val state by settings.state.collectAsState()
     var keyInput by remember { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    var aiTop by remember { mutableStateOf<Int?>(null) }
+    var jumped by rememberSaveable { mutableStateOf(!showAi) }
+    LaunchedEffect(aiTop) {
+        val top = aiTop
+        if (!jumped && top != null) {
+            jumped = true
+            scroll.scrollTo(top)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -61,7 +80,7 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(scroll).padding(bottom = 32.dp)) {
             Section("Scannen")
             Text("Standardfilter für neue Dokumente", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
             ScanFilter.entries.forEach { f ->
@@ -100,7 +119,7 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
             )
             HorizontalDivider()
 
-            Section("KI-Funktionen")
+            Box(Modifier.onPlaced { aiTop = it.positionInParent().y.roundToInt() }) { Section("KI-Funktionen") }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "Diese Funktionen laufen über die Claude API von Anthropic (Modell ${ClaudeClient.MODEL}) und nur, wenn du sie startest. " +
@@ -124,6 +143,7 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
                         placeholder = { Text("sk-ant-…") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Button(onClick = { settings.setApiKey(keyInput); keyInput = "" }, enabled = keyInput.isNotBlank()) {

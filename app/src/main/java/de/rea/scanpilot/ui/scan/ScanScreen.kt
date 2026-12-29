@@ -385,7 +385,7 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
 
     val closeButton = @Composable { IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Schließen", tint = Color.White) } }
     val qrButton = @Composable {
-        IconButton(onClick = { vm.qrMode.value = !qrMode }) {
+        IconButton(onClick = { vm.toggleQrMode() }) {
             Icon(Icons.Default.QrCodeScanner, if (qrMode) "QR-Modus beenden" else "QR-Code lesen", tint = if (qrMode) Color(0xFFFFC83D) else Color.White)
         }
     }
@@ -744,7 +744,8 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
                         Button(onClick = { vm.save() }) {
                             Icon(Icons.Default.Crop, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (shots.size == 1) "Speichern" else "${shots.size} Seiten speichern")
+                            // Aus Buch und Ausweis entstehen mehr oder weniger Seiten als Aufnahmen.
+                            Text(if (shots.size == 1 || vm.mode.value == ScanMode.BOOK || vm.mode.value == ScanMode.ID_CARD) "Speichern" else "${shots.size} Seiten speichern")
                         }
                     }
                 }

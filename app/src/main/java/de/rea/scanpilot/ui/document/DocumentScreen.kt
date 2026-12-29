@@ -99,6 +99,7 @@ import de.rea.scanpilot.ocr.ContactCard
 import de.rea.scanpilot.pdf.CompressionLevel
 import de.rea.scanpilot.pdf.PageSize
 import de.rea.scanpilot.pdf.PdfOptions
+import de.rea.scanpilot.ui.common.AiProgress
 import de.rea.scanpilot.ui.common.BusyOverlay
 import de.rea.scanpilot.ui.common.InputDialog
 import de.rea.scanpilot.ui.common.MoveToFolderDialog
@@ -118,7 +119,7 @@ fun DocumentScreen(
     onGone: () -> Unit,
     onOpenPage: (pageId: String) -> Unit,
     onText: () -> Unit,
-    onAssistant: () -> Unit,
+    onAssistant: (summarize: Boolean) -> Unit,
     onRebuild: () -> Unit,
     onSign: (pageId: String) -> Unit,
     onScanMore: (gallery: Boolean) -> Unit,
@@ -127,6 +128,7 @@ fun DocumentScreen(
     val doc by vm.doc.collectAsState()
     val busy by vm.busy.collectAsState()
     val ocrRunning by vm.ocrRunning.collectAsState()
+    val aiTask by vm.aiTask.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -197,7 +199,7 @@ fun DocumentScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = onAssistant) { Icon(Icons.Default.AutoAwesome, "KI-Assistent") }
+                    IconButton(onClick = { onAssistant(false) }) { Icon(Icons.Default.AutoAwesome, "KI-Assistent") }
                     IconButton(onClick = { vm.exportPdf(vm.defaultPdfOptions(), ExportTarget.SHARE) }) {
                         Icon(Icons.Default.Share, "PDF teilen")
                     }
@@ -258,6 +260,7 @@ fun DocumentScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            aiTask?.let { AiProgress(it, vm::cancelAi) }
             if (ocrRunning) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(
@@ -288,7 +291,7 @@ fun DocumentScreen(
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(onClick = onAssistant, label = { Text("Zusammenfassen") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) })
+                        AssistChip(onClick = { onAssistant(true) }, label = { Text("Zusammenfassen") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) })
                         AssistChip(onClick = onRebuild, label = { Text("Neu erstellen") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) })
                         AssistChip(onClick = { exportDialog = ExportPreset.COMPRESS }, label = { Text("Komprimieren") }, leadingIcon = { Icon(Icons.Default.Compress, null, Modifier.size(18.dp)) })
                         AssistChip(onClick = { exportDialog = ExportPreset.PROTECT }, label = { Text("Schützen") }, leadingIcon = { Icon(Icons.Default.Lock, null, Modifier.size(18.dp)) })

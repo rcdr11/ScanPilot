@@ -37,6 +37,10 @@ class DocumentViewModel(private val c: AppContainer, val docId: String) : ViewMo
         .stateIn(viewModelScope, SharingStarted.Eagerly, c.store.get(docId))
     val ocrRunning = c.repository.ocrRunning.map { docId in it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    /** Claude liest weiter, auch wenn man den KI-Bildschirm verlassen hat. */
+    val aiTask = c.aiTasks.running.map { it[docId] }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, c.aiTasks.running.value[docId])
+    fun cancelAi() = c.aiTasks.cancel(docId)
     val settings = c.settings.state
     val busy = MutableStateFlow<String?>(null)
 

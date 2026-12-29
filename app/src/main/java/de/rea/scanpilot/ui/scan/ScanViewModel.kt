@@ -59,8 +59,18 @@ class ScanViewModel(
     val qrMode = MutableStateFlow(false)
     val qrResult = MutableStateFlow<String?>(null)
 
+    /** Schon gezeigter Code: Solange er im Bild bleibt, ginge der Dialog sonst nach dem Schließen sofort wieder auf. */
+    @Volatile private var shownQr: String? = null
+
     fun onQr(text: String) {
-        if (qrResult.value == null) qrResult.value = text
+        if (qrResult.value != null || text == shownQr) return
+        shownQr = text
+        qrResult.value = text
+    }
+
+    fun toggleQrMode() {
+        shownQr = null
+        qrMode.value = !qrMode.value
     }
 
     /** Auto-Aufnahme startet erst, wenn der Nutzer einmal auf das Kamerabild tippt (verhindert Fehlauslösungen). */
