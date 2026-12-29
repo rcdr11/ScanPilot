@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -89,6 +91,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.rea.scanpilot.data.ScanMode
@@ -403,6 +406,7 @@ private fun PdfExportDialog(
     var searchable by remember { mutableStateOf(true) }
     val passwordOk = !protect || password.length >= 4
 
+    var showPassword by remember { mutableStateOf(false) }
     val protection = @Composable {
         Row(Modifier.fillMaxWidth().clickable { protect = !protect }, verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = protect, onCheckedChange = { protect = it })
@@ -414,7 +418,16 @@ private fun PdfExportDialog(
                 onValueChange = { password = it },
                 label = { Text("Passwort (mind. 4 Zeichen)") },
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        Icon(
+                            if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            if (showPassword) "Passwort verbergen" else "Passwort anzeigen",
+                        )
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 isError = !passwordOk,
             )

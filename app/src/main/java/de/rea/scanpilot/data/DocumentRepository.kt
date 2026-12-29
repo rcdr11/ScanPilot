@@ -60,11 +60,11 @@ class DocumentRepository(
 
     // ---------------------------------------------------------------- Anlegen
 
-    suspend fun createFromImages(uris: List<Uri>, mode: ScanMode, title: String? = null): String {
+    suspend fun createFromImages(uris: List<Uri>, mode: ScanMode, title: String? = null, folder: String? = null): String {
         val docId = UUID.randomUUID().toString()
         val pages = withContext(Dispatchers.Default) { processShots(docId, uris, mode) }
         val now = System.currentTimeMillis()
-        store.add(ScanDocument(docId, title ?: defaultTitle(mode), now, now, mode, pages))
+        store.add(ScanDocument(docId, title ?: defaultTitle(mode), now, now, mode, pages, folder = folder))
         if (settings.current.autoOcr || mode == ScanMode.BUSINESS_CARD) recognizeTextAsync(docId)
         return docId
     }
@@ -113,7 +113,7 @@ class DocumentRepository(
         }
     }
 
-    suspend fun importPdf(uri: Uri): String {
+    suspend fun importPdf(uri: Uri, folder: String? = null): String {
         val docId = UUID.randomUUID().toString()
         val pages = withContext(Dispatchers.Default) {
             val result = mutableListOf<Page>()
@@ -122,7 +122,7 @@ class DocumentRepository(
         }
         val now = System.currentTimeMillis()
         val name = displayName(uri)?.removeSuffix(".pdf")?.removeSuffix(".PDF") ?: defaultTitle(ScanMode.IMPORT)
-        store.add(ScanDocument(docId, name, now, now, ScanMode.IMPORT, pages))
+        store.add(ScanDocument(docId, name, now, now, ScanMode.IMPORT, pages, folder = folder))
         if (settings.current.autoOcr) recognizeTextAsync(docId)
         return docId
     }

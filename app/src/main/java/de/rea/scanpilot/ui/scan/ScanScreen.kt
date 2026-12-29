@@ -150,13 +150,15 @@ private val SIDE_WIDTH = 148.dp
 fun ScanScreen(
     initialMode: ScanMode,
     targetDocId: String?,
+    /** Ordner für ein neues Dokument, wenn der Scan aus einem geöffneten Ordner heraus beginnt. */
+    folder: String?,
     startWithGallery: Boolean,
     /** Aus einer anderen App geteilte Bilder; sie ersetzen beim Start die Auswahl aus der Galerie. */
     takeShared: () -> List<Uri>,
     onClose: () -> Unit,
     onDone: (docId: String) -> Unit,
 ) {
-    val vm = appViewModel(key = "scan") { ScanViewModel(it, initialMode, targetDocId) }
+    val vm = appViewModel(key = "scan") { ScanViewModel(it, initialMode, targetDocId, folder) }
     val phase by vm.phase.collectAsState()
     val saving by vm.saving.collectAsState()
     val snackbar = remember { SnackbarHostState() }
@@ -497,19 +499,20 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
             )
         }
     }
-    val lastShot = @Composable {
-        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+    // Feste Höhe, damit der Auslöser nicht springt, sobald die erste Aufnahme da ist.
+    val nextButton = @Composable {
+        Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
             shots.lastOrNull()?.let { last ->
                 BadgedBox(badge = { Badge { Text("${shots.size}${if (limit > 0) "/$limit" else ""}") } }) {
-                    Image(
-                        last.preview.asImageBitmap(), "Aufnahmen prüfen",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(2.dp, Color.White, RoundedCornerShape(6.dp))
-                            .clickable { vm.review() },
-                    )
+                    Button(onClick = { vm.review() }, contentPadding = PaddingValues(start = 8.dp, end = 14.dp)) {
+                        Image(
+                            last.preview.asImageBitmap(), null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Weiter", maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -545,7 +548,8 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) { shutter() }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { galleryButton(); lastShot() }
+                    galleryButton()
+                    nextButton()
                 }
             }
         }
@@ -576,11 +580,9 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                galleryButton()
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f)) { galleryButton() }
                 shutter()
-                Spacer(Modifier.weight(1f))
-                lastShot()
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { nextButton() }
             }
         }
     }

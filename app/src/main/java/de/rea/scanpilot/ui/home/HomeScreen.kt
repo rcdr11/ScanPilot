@@ -118,7 +118,7 @@ fun HomeScreen(
     onSharedImages: (List<Uri>) -> Unit,
     onOpen: (String) -> Unit,
     onSettings: () -> Unit,
-    onScan: (mode: ScanMode, gallery: Boolean) -> Unit,
+    onScan: (mode: ScanMode, gallery: Boolean, folder: String?) -> Unit,
 ) {
     val vm = appViewModel { HomeViewModel(it) }
     val items by vm.items.collectAsState()
@@ -348,7 +348,7 @@ fun HomeScreen(
                 )
                 fun scan(mode: ScanMode) {
                     showSheet = false
-                    onScan(mode, false)
+                    onScan(mode, false, vm.openFolder)
                 }
                 SheetItem(Icons.Default.Description, "Dokument", "Mehrseitig, mit Kantenerkennung und Auto-Aufnahme") { scan(ScanMode.DOCUMENT) }
                 SheetItem(Icons.Default.Dashboard, "Whiteboard", "Spiegelungen und Schatten entfernen, Farben verstärken") { scan(ScanMode.WHITEBOARD) }
@@ -357,7 +357,7 @@ fun HomeScreen(
                 SheetItem(Icons.Default.ContactPage, "Visitenkarte", "Kontaktdaten erkennen und speichern") { scan(ScanMode.BUSINESS_CARD) }
                 SheetItem(Icons.Default.Image, "Fotos importieren", "Bilder aus der Galerie zuschneiden und als Dokument speichern") {
                     showSheet = false
-                    onScan(ScanMode.DOCUMENT, true)
+                    onScan(ScanMode.DOCUMENT, true, vm.openFolder)
                 }
                 SheetItem(Icons.Default.PictureAsPdf, "PDF importieren", "Vorhandenes PDF bearbeiten, durchsuchbar machen, unterschreiben") {
                     showSheet = false

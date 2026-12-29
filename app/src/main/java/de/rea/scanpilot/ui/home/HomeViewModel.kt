@@ -64,8 +64,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         return DocListItem(doc, snippet)
     }
 
+    /** Neues landet in dem Ordner, den man gerade geöffnet hat. */
+    val openFolder: String? get() = (filter.value as? HomeFilter.Folder)?.name
+
     fun importPdf(uri: Uri) = work("PDF wird importiert …") {
-        _events.emit(HomeEvent.Open(c.repository.importPdf(uri)))
+        _events.emit(HomeEvent.Open(c.repository.importPdf(uri, openFolder)))
     }
 
     fun importSharedPdf(share: IncomingShare) {

@@ -71,7 +71,7 @@ class ClaudeClient(private val apiKey: () -> String?, private val baseUrl: Strin
         } catch (e: RateLimitException) {
             throw AiException("Zu viele Anfragen – bitte kurz warten und erneut versuchen.")
         } catch (e: AnthropicServiceException) {
-            throw AiException("Claude-API-Fehler (${e.statusCode()}): ${e.message}")
+            throw AiException(serviceError(e.statusCode(), e.message.orEmpty()))
         } catch (e: AnthropicIoException) {
             throw AiException("Keine Verbindung zur Claude API. Bitte Internetverbindung prüfen.")
         }
@@ -81,6 +81,14 @@ class ClaudeClient(private val apiKey: () -> String?, private val baseUrl: Strin
             BetaStopReason.REFUSAL -> throw AiException("Claude hat diese Anfrage abgelehnt.")
             else -> AiReply(answer.toString().trim(), truncated = stopReason == BetaStopReason.MAX_TOKENS)
         }
+    }
+
+    private fun serviceError(status: Int, detail: String): String = when {
+        detail.contains("credit balance", ignoreCase = true) -> "Das Guthaben des Claude-Kontos ist aufgebraucht."
+        status == 403 -> "Der API-Schlüssel darf diese Funktion nicht nutzen."
+        status == 413 -> "Das Bild ist zu groß für die Claude API."
+        status >= 500 -> "Die Claude API ist gerade überlastet oder gestört. Bitte später erneut versuchen."
+        else -> "Claude-API-Fehler ($status): $detail"
     }
 
     companion object {

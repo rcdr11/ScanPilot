@@ -47,6 +47,7 @@ class ScanViewModel(
     initialMode: ScanMode,
     /** Seiten an ein bestehendes Dokument anhängen statt ein neues anzulegen. */
     private val targetDocId: String?,
+    private val folder: String?,
 ) : ViewModel() {
     val mode = MutableStateFlow(initialMode)
     val phase = MutableStateFlow(ScanPhase.CAMERA)
@@ -210,7 +211,7 @@ class ScanViewModel(
                 c.repository.addPages(targetDocId, pages)
                 targetDocId
             } else {
-                c.repository.createFromImages(pages, mode.value)
+                c.repository.createFromImages(pages, mode.value, folder = folder)
             }
             withContext(Dispatchers.IO) { captureDir.listFiles()?.forEach { it.delete() } }
             _events.emit(ScanEvent.Done(docId))

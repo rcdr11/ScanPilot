@@ -49,15 +49,18 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
                     },
                     onOpen = { id -> nav.navigate("doc/$id") { launchSingleTop = true } },
                     onSettings = { nav.navigate("settings") },
-                    onScan = { mode, gallery -> nav.navigate("scan?mode=${mode.name}&gallery=$gallery") },
+                    onScan = { mode, gallery, folder ->
+                        nav.navigate("scan?mode=${mode.name}&gallery=$gallery" + folder?.let { "&folder=" + Uri.encode(it) }.orEmpty())
+                    },
                 )
             }
         }
         composable(
-            "scan?mode={mode}&doc={doc}&gallery={gallery}",
+            "scan?mode={mode}&doc={doc}&gallery={gallery}&folder={folder}",
             listOf(
                 navArgument("mode") { type = NavType.StringType; defaultValue = ScanMode.DOCUMENT.name },
                 navArgument("doc") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("folder") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("gallery") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
@@ -66,6 +69,7 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
             ScanScreen(
                 initialMode = runCatching { ScanMode.valueOf(args.getString("mode")!!) }.getOrDefault(ScanMode.DOCUMENT),
                 targetDocId = targetDoc,
+                folder = args.getString("folder"),
                 startWithGallery = args.getBoolean("gallery"),
                 takeShared = { sharedImages.also { sharedImages = emptyList() } },
                 onClose = back,
