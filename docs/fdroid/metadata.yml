@@ -26,6 +26,6 @@ Builds:
 AllowedAPKSigningKeys: afa6d256729d39cc553bb3fd335c23ae6e964df21bdcb1bdbb9af986e4e8a0d7
 
 AutoUpdateMode: Version
-UpdateCheckMode: Tags
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 CurrentVersion: 1.0.0
 CurrentVersionCode: 1

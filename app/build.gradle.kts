@@ -14,6 +14,15 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
+
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        // Test-APKs von GitHub (.github/workflows/test-apk.yml): eigene App neben der stabilen, mit fortlaufender Nummer.
+        providers.gradleProperty("testbuild").orNull?.let { nummer ->
+            applicationIdSuffix = ".test"
+            versionCode = nummer.toInt()
+            versionNameSuffix = "-test.$nummer"
+            manifestPlaceholders["appLabel"] = "ScanPilot Test"
+        }
     }
 
     // Ohne den verschlüsselten Abhängigkeitsblock, den nur Google Play lesen kann. F-Droid meldet ihn als Fehler.
