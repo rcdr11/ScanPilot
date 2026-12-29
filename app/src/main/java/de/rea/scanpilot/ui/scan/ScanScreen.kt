@@ -2,6 +2,7 @@ package de.rea.scanpilot.ui.scan
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.util.Size
 import android.view.Surface
 import androidx.activity.compose.BackHandler
@@ -32,6 +33,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,10 +43,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -100,6 +108,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +127,12 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 
 private val cameraModes = listOf(ScanMode.WHITEBOARD, ScanMode.BOOK, ScanMode.DOCUMENT, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
+
+/** Breite der Bedienspalten neben dem Kamerabild im Querformat. */
+private val SIDE_WIDTH = 148.dp
+
+@Composable
+private fun isLandscape() = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
 @Composable
 fun ScanScreen(
@@ -168,7 +183,7 @@ fun ScanScreen(
                 onGallery = openGallery,
             )
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 140.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (isLandscape()) 24.dp else 140.dp))
         BusyOverlay(if (saving) "Seiten werden entzerrt und gespeichert …" else null)
     }
 }
@@ -237,6 +252,8 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                     .build()
                 analysis.setAnalyzer(executor) { image ->
                     try {
+                        // Beim direkten Wechsel zwischen beiden Querlagen startet Android die Ansicht nicht neu.
+                        previewView.display?.rotation?.let { if (analysis.targetRotation != it) analysis.targetRotation = it }
                         val plane = image.planes[0]
                         val rotation = image.imageInfo.rotationDegrees
                         frameAspect = if (rotation % 180 == 0) image.width.toFloat() / image.height else image.height.toFloat() / image.width
@@ -291,6 +308,7 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
 
     qrResult?.let { text -> QrResultDialog(text) { vm.qrResult.value = null } }
 
+    val landscape = isLandscape()
     val limit = vm.shotLimit
     val hint = when {
         !granted -> "Kamerazugriff erlauben oder Bilder aus der Galerie wählen"
@@ -298,44 +316,42 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
         mode == ScanMode.ID_CARD -> if (shots.isEmpty()) "Vorderseite des Ausweises aufnehmen" else "Jetzt die Rückseite aufnehmen"
         mode == ScanMode.BUSINESS_CARD -> "Visitenkarte im Rahmen ausrichten"
         mode == ScanMode.BOOK -> "Aufgeschlagene Doppelseite aufnehmen"
+        auto && !autoStarted && landscape -> "Tippe auf das Bild, um automatisch aufzunehmen"
         auto && !autoStarted -> "Tippe auf das Bild, wenn du bereit bist – Kanten werden erkannt und automatisch ausgelöst"
         liveQuad == null -> "Dokument suchen …"
         auto && steady > 0f -> "Ruhig halten …"
         else -> "Dokument erkannt"
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Schließen", tint = Color.White) }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { vm.qrMode.value = !qrMode }) {
-                Icon(Icons.Default.QrCodeScanner, if (qrMode) "QR-Modus beenden" else "QR-Code lesen", tint = if (qrMode) Color(0xFFFFC83D) else Color.White)
-            }
-            IconButton(onClick = {
-                torch = !torch
-                camera?.cameraControl?.enableTorch(torch)
-            }) { Icon(if (torch) Icons.Default.FlashOn else Icons.Default.FlashOff, "Licht", tint = Color.White) }
-            if (!qrMode) FilterChip(
-                selected = auto,
-                onClick = { vm.autoCapture.value = !auto },
-                label = { Text(if (auto) "Auto-Aufnahme an" else "Auto-Aufnahme aus") },
-                colors = FilterChipDefaults.filterChipColors(labelColor = Color.White, selectedContainerColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier.padding(end = 8.dp),
-            )
+    val closeButton = @Composable { IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Schließen", tint = Color.White) } }
+    val qrButton = @Composable {
+        IconButton(onClick = { vm.qrMode.value = !qrMode }) {
+            Icon(Icons.Default.QrCodeScanner, if (qrMode) "QR-Modus beenden" else "QR-Code lesen", tint = if (qrMode) Color(0xFFFFC83D) else Color.White)
         }
-
+    }
+    val torchButton = @Composable {
+        IconButton(onClick = {
+            torch = !torch
+            camera?.cameraControl?.enableTorch(torch)
+        }) { Icon(if (torch) Icons.Default.FlashOn else Icons.Default.FlashOff, "Licht", tint = Color.White) }
+    }
+    val autoChip = @Composable { modifier: Modifier ->
+        FilterChip(
+            selected = auto,
+            onClick = { vm.autoCapture.value = !auto },
+            // Neben dem Kamerabild ist im Querformat nur Platz für die kurze Beschriftung.
+            label = { Text((if (landscape) "Auto " else "Auto-Aufnahme ") + if (auto) "an" else "aus", maxLines = 1) },
+            colors = FilterChipDefaults.filterChipColors(
+                labelColor = Color.White,
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+            modifier = modifier,
+        )
+    }
+    val viewfinder = @Composable { modifier: Modifier ->
         Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(Unit) { detectTapGestures { vm.autoStarted.value = true } },
+            modifier.pointerInput(Unit) { detectTapGestures { vm.autoStarted.value = true } },
             contentAlignment = Alignment.Center,
         ) {
             if (granted) {
@@ -367,62 +383,124 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
-
-        if (showModes) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp, horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                cameraModes.forEach { m ->
-                    Text(
-                        m.label,
-                        color = if (m == mode) Color(0xFFFFC83D) else Color.White,
-                        fontWeight = if (m == mode) FontWeight.Bold else FontWeight.Normal,
+    }
+    val modeItems = @Composable {
+        cameraModes.forEach { m ->
+            Text(
+                m.label,
+                color = if (m == mode) Color(0xFFFFC83D) else Color.White,
+                fontWeight = if (m == mode) FontWeight.Bold else FontWeight.Normal,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(enabled = shots.isEmpty() || m == mode) { vm.mode.value = m }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+    val galleryButton = @Composable {
+        IconButton(onClick = onGallery, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.Default.PhotoLibrary, "Aus Galerie", tint = Color.White, modifier = Modifier.size(30.dp))
+        }
+    }
+    val shutter = @Composable {
+        Box(contentAlignment = Alignment.Center) {
+            if (auto && steady > 0f) {
+                CircularProgressIndicator(progress = { steady }, modifier = Modifier.size(84.dp), color = Color(0xFFFFC83D), strokeWidth = 4.dp)
+            }
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .border(4.dp, Color.White, CircleShape)
+                    .padding(7.dp)
+                    .background(if (granted) Color.White else Color.Gray, CircleShape)
+                    .clickable(enabled = granted) { capture() },
+            )
+        }
+    }
+    val lastShot = @Composable {
+        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+            shots.lastOrNull()?.let { last ->
+                BadgedBox(badge = { Badge { Text("${shots.size}${if (limit > 0) "/$limit" else ""}") } }) {
+                    Image(
+                        last.preview.asImageBitmap(), "Aufnahmen prüfen",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(enabled = shots.isEmpty() || m == mode) { vm.mode.value = m }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(2.dp, Color.White, RoundedCornerShape(6.dp))
+                            .clickable { vm.review() },
                     )
                 }
             }
         }
+    }
 
+    if (landscape) {
+        // Quer: Bild über die volle Höhe, Modi links und Bedienung rechts daneben.
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
         ) {
-            IconButton(onClick = onGallery, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.PhotoLibrary, "Aus Galerie", tint = Color.White, modifier = Modifier.size(30.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            Box(contentAlignment = Alignment.Center) {
-                if (auto && steady > 0f) {
-                    CircularProgressIndicator(progress = { steady }, modifier = Modifier.size(84.dp), color = Color(0xFFFFC83D), strokeWidth = 4.dp)
+            Column(Modifier.width(SIDE_WIDTH).fillMaxHeight().padding(start = 4.dp)) {
+                closeButton()
+                if (showModes) {
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) { modeItems() }
                 }
-                Box(
-                    Modifier
-                        .size(72.dp)
-                        .border(4.dp, Color.White, CircleShape)
-                        .padding(7.dp)
-                        .background(if (granted) Color.White else Color.Gray, CircleShape)
-                        .clickable(enabled = granted) { capture() },
-                )
             }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                shots.lastOrNull()?.let { last ->
-                    BadgedBox(badge = { Badge { Text("${shots.size}${if (limit > 0) "/$limit" else ""}") } }) {
-                        Image(
-                            last.preview.asImageBitmap(), "Aufnahmen prüfen",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .border(2.dp, Color.White, RoundedCornerShape(6.dp))
-                                .clickable { vm.review() },
-                        )
-                    }
+            viewfinder(Modifier.weight(1f).fillMaxHeight())
+            Box(Modifier.width(SIDE_WIDTH).fillMaxHeight()) {
+                Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row { qrButton(); torchButton() }
+                    if (!qrMode) autoChip(Modifier)
                 }
+                // Feste Höhe, damit der Auslöser beim Fortschrittsring nicht springt.
+                Column(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) { shutter() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { galleryButton(); lastShot() }
+                }
+            }
+        }
+    } else {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                closeButton()
+                Spacer(Modifier.weight(1f))
+                qrButton()
+                torchButton()
+                if (!qrMode) autoChip(Modifier.padding(end = 8.dp))
+            }
+            viewfinder(Modifier.weight(1f).fillMaxWidth())
+            if (showModes) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp, horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) { modeItems() }
+            }
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                galleryButton()
+                Spacer(Modifier.weight(1f))
+                shutter()
+                Spacer(Modifier.weight(1f))
+                lastShot()
             }
         }
     }
