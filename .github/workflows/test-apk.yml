@@ -72,7 +72,7 @@ jobs:
           cat > hinweis.md <<EOF
           **Nicht stabil.** Automatisch gebaut aus dem Quellcode von Commit ${GITHUB_SHA}, Testversion ${GITHUB_RUN_NUMBER}.
 
-          \`ScanPilot-Test.apk\` herunterladen und installieren. „ScanPilot Test“ ist eine eigene App neben ScanPilot:
+          \`ScanPilot-Test.apk\` herunterladen und installieren. **ScanPilot Test** ist eine eigene App neben ScanPilot:
           Beide haben getrennte Scans und Einstellungen. Eine neuere Testversion lässt sich über die alte installieren.
 
           SHA-256: \`$(sha256sum ScanPilot-Test.apk | cut -d' ' -f1)\`
