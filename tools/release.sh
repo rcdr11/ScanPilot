@@ -33,7 +33,10 @@ store_file=$(prop storeFile)
 key_alias=$(prop keyAlias)
 export SP_STORE_PASS=$(prop storePassword)
 
-sdk_dir=$(sed -n 's/^sdk.dir=//p' local.properties 2>/dev/null | tr -d '\r' | sed 's/\\:/:/; s/\\\\/\//g')
+sdk_dir=""
+if [ -f local.properties ]; then
+    sdk_dir=$(sed -n 's/^sdk.dir=//p' local.properties 2>/dev/null | tr -d '\r' | sed 's/\\:/:/; s/\\\\/\//g')
+fi
 sdk_dir=${sdk_dir:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}}
 apksigner=$(ls -d "$sdk_dir"/build-tools/*/lib/apksigner.jar 2>/dev/null | sort -V | tail -1)
 [ -n "$apksigner" ] || { echo "apksigner.jar nicht gefunden (Android SDK build-tools)." >&2; exit 1; }
