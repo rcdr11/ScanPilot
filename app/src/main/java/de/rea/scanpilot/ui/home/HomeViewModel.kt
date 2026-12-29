@@ -4,8 +4,9 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.rea.scanpilot.AppContainer
+import de.rea.scanpilot.IncomingShare
 import de.rea.scanpilot.data.ScanDocument
-import de.rea.scanpilot.data.ScanMode
+import de.rea.scanpilot.ui.common.userText
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,7 +35,6 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val folders = c.store.folders
     val busy = MutableStateFlow<String?>(null)
     val ocrRunning = c.repository.ocrRunning
-    val incoming = c.incoming
 
     private val _events = MutableSharedFlow<HomeEvent>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
@@ -64,18 +64,12 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         return DocListItem(doc, snippet)
     }
 
-    fun create(uris: List<Uri>, mode: ScanMode) = work("Seiten werden verarbeitet …") {
-        _events.emit(HomeEvent.Open(c.repository.createFromImages(uris, mode)))
-    }
-
     fun importPdf(uri: Uri) = work("PDF wird importiert …") {
         _events.emit(HomeEvent.Open(c.repository.importPdf(uri)))
     }
 
-    fun consumeIncoming() {
-        val share = c.incoming.value ?: return
-        c.incoming.value = null
-        if (share.isPdf) share.uris.firstOrNull()?.let { importPdf(it) } else create(share.uris, ScanMode.DOCUMENT)
+    fun importSharedPdf(share: IncomingShare) {
+        share.uris.firstOrNull()?.let { importPdf(it) }
     }
 
     fun merge(ids: List<String>, title: String) = work("Dateien werden kombiniert …") {
@@ -109,7 +103,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         try {
             block()
         } catch (e: Exception) {
-            _events.emit(HomeEvent.Message(e.message ?: "Unbekannter Fehler"))
+            _events.emit(HomeEvent.Message(e.userText()))
         } catch (e: OutOfMemoryError) {
             _events.emit(HomeEvent.Message("Zu wenig Arbeitsspeicher – bitte weniger Seiten auf einmal verarbeiten."))
         } finally {

@@ -9,15 +9,18 @@ import de.rea.scanpilot.data.ScanMode
 import de.rea.scanpilot.imaging.BitmapIO
 import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.Quad
+import de.rea.scanpilot.ui.common.userText
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
 
 /** Eine Aufnahme (Kamera oder Galerie) mit den gewählten Dokumentecken. */
 data class Shot(
@@ -33,6 +36,8 @@ data class Shot(
 enum class ScanPhase { CAMERA, REVIEW }
 
 sealed interface ScanEvent {
+    /** Kein einziges der gewählten Bilder war lesbar. */
+    data object NothingImported : ScanEvent
     data class Done(val docId: String) : ScanEvent
     data class Message(val text: String) : ScanEvent
 }
@@ -129,13 +134,23 @@ class ScanViewModel(
     }
 
     fun addGallery(uris: List<Uri>) {
-        uris.forEach { addSource(it, null) }
-        if (uris.isNotEmpty()) phase.value = ScanPhase.REVIEW
+        if (uris.isEmpty()) return
+        phase.value = ScanPhase.REVIEW
+        // Nacheinander, damit die Seiten in der gewählten Reihenfolge ankommen.
+        val room = if (shotLimit > 0) (shotLimit - shots.value.size).coerceAtLeast(0) else uris.size
+        viewModelScope.launch {
+            uris.take(room).forEach { addSource(it, null).join() }
+            if (shots.value.isEmpty()) {
+                phase.value = ScanPhase.CAMERA
+                _events.emit(ScanEvent.NothingImported)
+            }
+        }
     }
 
-    private fun addSource(uri: Uri, hint: Quad?) {
+    /** Der zurückgegebene Job endet, sobald die Aufnahme in der Liste steht; die Ecken folgen danach. */
+    private fun addSource(uri: Uri, hint: Quad?): Job {
         val id = UUID.randomUUID().toString()
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val preview = withContext(Dispatchers.IO) {
                 runCatching { BitmapIO.decodeUri(c.context, uri, maxSide = PREVIEW_SIDE) }.getOrNull()
             }
@@ -145,9 +160,11 @@ class ScanViewModel(
             }
             shots.update { it + Shot(id, uri, preview, hint ?: Quad.INSET, detecting = true) }
             // Auf dem eigentlichen Foto erneut erkennen – genauer als das Live-Vorschaubild.
-            val detected = withContext(Dispatchers.Default) { DocumentDetector.detect(preview) }
-            val quad = detected ?: hint ?: if (uri.scheme == "file") Quad.INSET else Quad.FULL
-            shots.update { list -> list.map { if (it.id == id) it.copy(quad = quad, detecting = false) else it } }
+            viewModelScope.launch {
+                val detected = withContext(Dispatchers.Default) { DocumentDetector.detect(preview) }
+                val quad = detected ?: hint ?: if (uri.scheme == "file") Quad.INSET else Quad.FULL
+                shots.update { list -> list.map { if (it.id == id) it.copy(quad = quad, detecting = false) else it } }
+            }
         }
     }
 
@@ -170,10 +187,11 @@ class ScanViewModel(
 
     /** Entzerrt alle Aufnahmen in voller Auflösung und legt das Dokument an. */
     fun save() = viewModelScope.launch {
-        val list = shots.value
-        if (list.isEmpty() || saving.value) return@launch
+        if (shots.value.isEmpty() || saving.value) return@launch
         saving.value = true
         try {
+            // Wer sofort speichert, bekäme sonst den groben Startrahmen statt der erkannten Kanten.
+            val list = shots.first { all -> all.none { it.detecting } }
             val pages = withContext(Dispatchers.Default) {
                 list.flatMapIndexed { i, shot ->
                     c.repository.flattenShot(shot.source, shot.quad, mode.value).mapIndexed { k, page ->
@@ -193,7 +211,7 @@ class ScanViewModel(
             withContext(Dispatchers.IO) { captureDir.listFiles()?.forEach { it.delete() } }
             _events.emit(ScanEvent.Done(docId))
         } catch (e: Exception) {
-            _events.emit(ScanEvent.Message(e.message ?: "Speichern fehlgeschlagen"))
+            _events.emit(ScanEvent.Message(e.userText()))
         } catch (e: OutOfMemoryError) {
             _events.emit(ScanEvent.Message("Zu wenig Arbeitsspeicher – bitte weniger Seiten auf einmal speichern."))
         } finally {

@@ -1,5 +1,6 @@
 package de.rea.scanpilot.ui.home
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,46 +16,46 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.MergeType
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContactPage
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.automirrored.filled.TextSnippet
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -66,7 +67,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -76,6 +76,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -87,26 +88,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import de.rea.scanpilot.IncomingShare
 import de.rea.scanpilot.container
 import de.rea.scanpilot.data.ScanMode
 import de.rea.scanpilot.ui.common.BusyOverlay
 import de.rea.scanpilot.ui.common.FolderNameDialog
+import de.rea.scanpilot.ui.common.InputDialog
 import de.rea.scanpilot.ui.common.MoveToFolderDialog
 import de.rea.scanpilot.ui.common.PageImage
 import de.rea.scanpilot.ui.common.appViewModel
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: ScanMode, gallery: Boolean) -> Unit) {
+fun HomeScreen(
+    incomingShare: MutableStateFlow<IncomingShare?>,
+    onSharedImages: (List<Uri>) -> Unit,
+    onOpen: (String) -> Unit,
+    onSettings: () -> Unit,
+    onScan: (mode: ScanMode, gallery: Boolean) -> Unit,
+) {
     val vm = appViewModel { HomeViewModel(it) }
     val items by vm.items.collectAsState()
     val query by vm.query.collectAsState()
@@ -118,7 +129,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: 
     var folderMenu by remember { mutableStateOf(false) }
     val busy by vm.busy.collectAsState()
     val ocrRunning by vm.ocrRunning.collectAsState()
-    val incoming by vm.incoming.collectAsState()
+    val incoming by incomingShare.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val store = LocalContext.current.container.store
 
@@ -138,7 +149,13 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: 
             }
         }
     }
-    LaunchedEffect(incoming) { if (incoming != null) vm.consumeIncoming() }
+    LaunchedEffect(incoming) {
+        incoming?.let {
+            incomingShare.value = null
+            // Bilder gehen wie beim Galerie-Import zuerst durch das Zuschneiden, sonst bleibt der Tisch im Dokument.
+            if (it.isPdf) vm.importSharedPdf(it) else onSharedImages(it.uris)
+        }
+    }
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
 
     Scaffold(
@@ -240,7 +257,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: 
                 )
             }
             if (items.isEmpty()) {
-                EmptyState(searching = query.isNotBlank() || filter != HomeFilter.All)
+                EmptyState(searching = query.isNotBlank(), filter = filter)
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 96.dp, top = 8.dp)) {
                     items(items, key = { it.doc.id }) { item ->
@@ -275,7 +292,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: 
                                     }
                                 }
                             },
-                            headlineContent = { Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            headlineContent = { Text(doc.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
                                 Column {
                                     val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(doc.updatedAt))
@@ -359,7 +376,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: 
 
     if (showMerge) {
         var title by remember { mutableStateOf("Kombiniertes Dokument") }
-        AlertDialog(
+        InputDialog(
             onDismissRequest = { showMerge = false },
             title = { Text("Dateien kombinieren") },
             text = {
@@ -385,7 +402,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: 
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Löschen?") },
-            text = { Text("${selection.size} Dokument(e) endgültig löschen?") },
+            text = { Text(if (selection.size == 1) "Das ausgewählte Dokument wird endgültig gelöscht." else "${selection.size} Dokumente werden endgültig gelöscht.") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.delete(selection)
@@ -410,27 +427,31 @@ private fun SheetItem(icon: ImageVector, title: String, subtitle: String, onClic
 }
 
 @Composable
-private fun EmptyState(searching: Boolean) {
+private fun EmptyState(searching: Boolean, filter: HomeFilter) {
+    val (title, text) = when {
+        searching -> "Keine Treffer" to "Die Suche umfasst Titel und erkannten Text" + if (filter == HomeFilter.All) " aller Dokumente." else " der Dokumente in dieser Auswahl."
+        filter == HomeFilter.Starred -> "Nichts markiert" to "Tippe bei einem Dokument auf den Stern, um es hier wiederzufinden."
+        filter is HomeFilter.Folder -> "Dieser Ordner ist leer" to "Halte unter „Alle“ ein Dokument gedrückt und verschiebe es über das Ordner-Symbol hierher."
+        else -> "Noch keine Scans" to "Tippe auf „Scannen“, um ein Dokument, Whiteboard, Buch, einen Ausweis oder eine Visitenkarte zu erfassen."
+    }
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        // Unten Platz für den Knopf „Scannen“, im Querformat scrollbar.
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 96.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(
-            if (searching) Icons.AutoMirrored.Filled.TextSnippet else Icons.Default.DocumentScanner, null,
+            if (searching || filter != HomeFilter.All) Icons.AutoMirrored.Filled.TextSnippet else Icons.Default.DocumentScanner, null,
             Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(16.dp))
-        Text(
-            if (searching) "Keine Treffer" else "Noch keine Scans",
-            style = MaterialTheme.typography.titleLarge,
-        )
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            if (searching) "Die Suche umfasst Titel und erkannten Text aller Dokumente."
-            else "Tippe auf „Scannen“, um ein Dokument, Whiteboard, Buch, einen Ausweis oder eine Visitenkarte zu erfassen.",
+            text,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
     }
 }

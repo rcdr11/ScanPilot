@@ -8,6 +8,13 @@ import org.junit.Test
 class BusinessCardParserTest {
 
     @Test
+    fun compoundJobTitle() {
+        val card = BusinessCardParser.parse("Erika Mustermann\nProjektleiterin\nBeispiel GmbH\nTel. +49 30 1234567")
+        assertEquals("Erika Mustermann", card.name)
+        assertEquals("Projektleiterin", card.jobTitle)
+    }
+
+    @Test
     fun germanCard() {
         val text = """
             Müller & Partner GmbH

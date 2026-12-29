@@ -1,5 +1,8 @@
 package de.rea.scanpilot.ui.signature
 
+import de.rea.scanpilot.ui.common.isLandscape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
@@ -71,22 +74,20 @@ fun SignatureScreen(onBack: () -> Unit) {
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (existing != null) {
-                Text("Gespeicherte Unterschrift", style = MaterialTheme.typography.titleSmall)
-                Box(
-                    Modifier.fillMaxWidth().height(100.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp),
-                ) { Image(existing, null, Modifier.fillMaxSize()) }
-                OutlinedButton(onClick = { signatures.delete() }) { Text("Unterschrift löschen") }
-            }
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(if (existing == null) "Unterschreibe im Feld" else "Neue Unterschrift zeichnen", style = MaterialTheme.typography.titleSmall)
             Canvas(
                 Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(if (isLandscape()) 160.dp else 220.dp)
                     .background(Color.White, RoundedCornerShape(12.dp))
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                    .onSizeChanged { padSize = it }
+                    .onSizeChanged { size ->
+                        // Beim Drehen verkleinern, was sonst über den Rand des Feldes hinausragt.
+                        val k = if (padSize.width == 0) 1f else min(size.width.toFloat() / padSize.width, size.height.toFloat() / padSize.height)
+                        if (k < 1f) strokes.indices.forEach { i -> strokes[i] = strokes[i].map { it * k } }
+                        padSize = size
+                    }
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = { current.clear(); current.add(it) },
@@ -114,6 +115,13 @@ fun SignatureScreen(onBack: () -> Unit) {
                     },
                     enabled = strokes.isNotEmpty(),
                 ) { Text("Speichern") }
+            }
+            if (existing != null) {
+                Text("Gespeicherte Unterschrift", style = MaterialTheme.typography.titleSmall)
+                Box(
+                    Modifier.fillMaxWidth().height(100.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp),
+                ) { Image(existing, null, Modifier.fillMaxSize()) }
+                OutlinedButton(onClick = { signatures.delete() }) { Text("Unterschrift löschen") }
             }
             Text(
                 "Die Unterschrift wird nur auf diesem Gerät gespeichert und kann im Editor per Tippen auf jeder Seite platziert werden.",

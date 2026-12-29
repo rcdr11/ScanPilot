@@ -9,15 +9,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.IntentCompat
 import de.rea.scanpilot.ui.ScanPilotNavHost
 import de.rea.scanpilot.ui.theme.ScanPilotTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
+    /** Gehört zu diesem Fenster: Ein zweites, älteres ScanPilot-Fenster im Hintergrund darf die Datei nicht abfangen. */
+    private val incoming = MutableStateFlow<IncomingShare?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             ScanPilotTheme {
-                ScanPilotNavHost()
+                ScanPilotNavHost(incoming)
             }
         }
     }
@@ -38,6 +42,6 @@ class MainActivity : ComponentActivity() {
         }
         if (uris.isEmpty()) return
         val isPdf = intent.type == "application/pdf" || uris.any { contentResolver.getType(it) == "application/pdf" }
-        container.incoming.value = IncomingShare(uris, isPdf)
+        incoming.value = IncomingShare(uris, isPdf)
     }
 }

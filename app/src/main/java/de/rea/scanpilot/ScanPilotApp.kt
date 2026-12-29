@@ -15,7 +15,6 @@ import de.rea.scanpilot.data.SignatureStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Von außen geteilte Dateien (Bilder oder PDF), die beim Start importiert werden sollen. */
 data class IncomingShare(val uris: List<Uri>, val isPdf: Boolean)
@@ -30,7 +29,6 @@ class AppContainer(context: Context) {
     val assistant = AiAssistant(claude)
     val aiTasks = AiTasks(PageReader(claude), repository, appScope)
     val signatures = SignatureStore(context)
-    val incoming = MutableStateFlow<IncomingShare?>(null)
 }
 
 class ScanPilotApp : Application() {

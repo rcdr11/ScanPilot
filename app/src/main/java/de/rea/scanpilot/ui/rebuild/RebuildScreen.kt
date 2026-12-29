@@ -1,5 +1,6 @@
 package de.rea.scanpilot.ui.rebuild
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -145,7 +146,7 @@ fun RebuildScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
             }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().imePadding()) {
             task?.let { AiProgress(it, vm::cancel) }
             outcome?.let { AiOutcomeCard(it, vm::dismissOutcome) }
             when {
@@ -174,8 +175,8 @@ fun RebuildScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
             title = { Text("Noch unsichere Stellen") },
             text = {
                 Text(
-                    "Claude war sich an ${current?.uncertain ?: 0} Stelle(n) nicht sicher, sie sind gelb markiert. " +
-                        "Du kannst sie in der Datei mit (?) kennzeichnen oder ohne Hinweis übernehmen.",
+                    (if (current?.uncertain == 1) "Claude war sich an einer Stelle nicht sicher, sie ist gelb markiert. " else "Claude war sich an ${current?.uncertain ?: 0} Stellen nicht sicher, sie sind gelb markiert. ") +
+                        "Du kannst das in der Datei mit (?) kennzeichnen oder den Text ohne Hinweis übernehmen.",
                 )
             },
             confirmButton = { TextButton(onClick = { finish(true) }) { Text("Mit (?) kennzeichnen") } },

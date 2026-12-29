@@ -8,9 +8,11 @@ import de.rea.scanpilot.ai.AiMarks
 import de.rea.scanpilot.ai.AiTaskKind
 import de.rea.scanpilot.rebuild.Block
 import de.rea.scanpilot.rebuild.RebuiltDocument
+import de.rea.scanpilot.ui.common.userText
 import de.rea.scanpilot.ui.document.DocEvent
 import de.rea.scanpilot.ui.document.DocumentViewModel
 import de.rea.scanpilot.ui.document.ExportTarget
+import java.io.File
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +23,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** Baustein mit fester Kennung, damit Eingabefelder beim Löschen anderer Bausteine erhalten bleiben. */
 data class EditBlock(val id: Int, val block: Block)
@@ -123,7 +124,7 @@ class RebuildViewModel(private val c: AppContainer, private val docId: String) :
         try {
             block()
         } catch (e: Exception) {
-            _events.emit(DocEvent.Message(e.message ?: "Unbekannter Fehler"))
+            _events.emit(DocEvent.Message(e.userText()))
         } finally {
             busy.value = null
         }

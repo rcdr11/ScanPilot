@@ -29,12 +29,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -44,15 +50,9 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.automirrored.filled.TextSnippet
-import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.FindInPage
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -98,6 +98,7 @@ import de.rea.scanpilot.pdf.CompressionLevel
 import de.rea.scanpilot.pdf.PageSize
 import de.rea.scanpilot.pdf.PdfOptions
 import de.rea.scanpilot.ui.common.BusyOverlay
+import de.rea.scanpilot.ui.common.InputDialog
 import de.rea.scanpilot.ui.common.MoveToFolderDialog
 import de.rea.scanpilot.ui.common.PageImage
 import de.rea.scanpilot.ui.common.ReplaceTextDialog
@@ -186,7 +187,9 @@ fun DocumentScreen(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
                 title = {
                     Text(
-                        current.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        // Zwei Zeilen, sonst fehlt hochkant ausgerechnet das unterscheidende Ende (Tag und Uhrzeit).
+                        current.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.clickable { renameOpen = true },
                     )
                 },
@@ -311,7 +314,7 @@ fun DocumentScreen(
 
     if (renameOpen) {
         var title by remember { mutableStateOf(current.title) }
-        AlertDialog(
+        InputDialog(
             onDismissRequest = { renameOpen = false },
             title = { Text("Umbenennen") },
             text = { OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true) },
@@ -400,11 +403,34 @@ private fun PdfExportDialog(
     var searchable by remember { mutableStateOf(true) }
     val passwordOk = !protect || password.length >= 4
 
-    AlertDialog(
+    val protection = @Composable {
+        Row(Modifier.fillMaxWidth().clickable { protect = !protect }, verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = protect, onCheckedChange = { protect = it })
+            Text("Mit Passwort schützen (AES-256)")
+        }
+        if (protect) {
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Passwort (mind. 4 Zeichen)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                isError = !passwordOk,
+            )
+        }
+    }
+
+    InputDialog(
         onDismissRequest = onDismiss,
         title = { Text(preset.title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Beim Schützen zuerst das Passwort, sonst bleibt „Speichern“ grau und der Grund steht unter dem Rand.
+                if (preset == ExportPreset.PROTECT) {
+                    protection()
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text("Dateigröße", style = MaterialTheme.typography.titleSmall)
                 CompressionLevel.entries.forEach { level ->
                     Row(Modifier.fillMaxWidth().clickable { compression = level }, verticalAlignment = Alignment.CenterVertically) {
@@ -425,21 +451,7 @@ private fun PdfExportDialog(
                     Checkbox(checked = searchable, onCheckedChange = { searchable = it })
                     Text("Durchsuchbarer Text (OCR)")
                 }
-                Row(Modifier.fillMaxWidth().clickable { protect = !protect }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = protect, onCheckedChange = { protect = it })
-                    Text("Mit Passwort schützen (AES-256)")
-                }
-                if (protect) {
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Passwort (mind. 4 Zeichen)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        isError = !passwordOk,
-                    )
-                }
+                if (preset != ExportPreset.PROTECT) protection()
             }
         },
         confirmButton = {
@@ -463,18 +475,18 @@ private fun ContactDialog(card: ContactCard, onDismiss: () -> Unit, onSave: (Con
     var address by remember { mutableStateOf(card.address) }
     var web by remember { mutableStateOf(card.websites.joinToString("\n")) }
 
-    AlertDialog(
+    InputDialog(
         onDismissRequest = onDismiss,
         title = { Text("Kontakt prüfen") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(company, { company = it }, label = { Text("Firma") }, singleLine = true)
-                OutlinedTextField(title, { title = it }, label = { Text("Position") }, singleLine = true)
-                OutlinedTextField(phones, { phones = it }, label = { Text("Telefon (eine pro Zeile)") })
-                OutlinedTextField(emails, { emails = it }, label = { Text("E-Mail (eine pro Zeile)") })
-                OutlinedTextField(address, { address = it }, label = { Text("Adresse") })
-                OutlinedTextField(web, { web = it }, label = { Text("Website") })
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(company, { company = it }, Modifier.fillMaxWidth(), label = { Text("Firma") }, singleLine = true)
+                OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Position") }, singleLine = true)
+                OutlinedTextField(phones, { phones = it }, Modifier.fillMaxWidth(), label = { Text("Telefon (eine pro Zeile)") })
+                OutlinedTextField(emails, { emails = it }, Modifier.fillMaxWidth(), label = { Text("E-Mail (eine pro Zeile)") })
+                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Adresse") })
+                OutlinedTextField(web, { web = it }, Modifier.fillMaxWidth(), label = { Text("Website") })
             }
         },
         confirmButton = {

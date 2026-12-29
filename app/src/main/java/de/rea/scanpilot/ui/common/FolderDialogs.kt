@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -33,7 +32,7 @@ import androidx.compose.ui.unit.dp
 fun MoveToFolderDialog(folders: List<String>, current: String?, onDismiss: () -> Unit, onMove: (String?) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    AlertDialog(
+    InputDialog(
         onDismissRequest = onDismiss,
         title = { Text("In Ordner verschieben") },
         text = {
@@ -79,7 +78,7 @@ private fun FolderRow(icon: ImageVector, label: String, selected: Boolean, onCli
 @Composable
 fun FolderNameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
-    AlertDialog(
+    InputDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Name") }) },

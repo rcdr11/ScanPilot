@@ -42,7 +42,7 @@ object BusinessCardParser {
     private val street = Regex("""(?i)(str\.|straße|strasse|weg|platz|allee|gasse|ring|damm|street|road|avenue)\s*\d""")
     private val companyHint = Regex("""(?i)\b(gmbh|ag|kg|ug|ohg|e\.\s?k\.|se|inc\.?|ltd\.?|llc|corp\.?|co\.|gbr|holding|group|gruppe)\b""")
     private val titleHint = Regex(
-        """(?i)\b(geschäftsführer\w*|inhaber\w*|ceo|cto|cfo|coo|manager\w*|director|direktor\w*|leiter\w*|head|engineer|ingenieur\w*|berater\w*|consultant|vertrieb|sales|developer|entwickler\w*|referent\w*|partner\w*|assistent\w*|prokurist\w*|founder|gründer\w*|architekt\w*|designer\w*|steuerberater\w*|rechtsanwalt|rechtsanwältin)\b""",
+        """(?i)\b(\p{L}+(?:leiter|berater|ingenieur|entwickler|assistent|referent|manager)\w*|geschäftsführer\w*|inhaber\w*|ceo|cto|cfo|coo|manager\w*|director|direktor\w*|leiter\w*|head|engineer|ingenieur\w*|berater\w*|consultant|vertrieb|sales|developer|entwickler\w*|referent\w*|partner\w*|assistent\w*|prokurist\w*|founder|gründer\w*|architekt\w*|designer\w*|steuerberater\w*|rechtsanwalt|rechtsanwältin)\b""",
     )
     private val labelPrefix = Regex("""(?i)^(tel|telefon|phone|mobil|mobile|handy|fax|e-?mail|mail|web|www)\.?\s*[:.]?\s*""")
 

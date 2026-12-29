@@ -1,5 +1,8 @@
 package de.rea.scanpilot.ui.page
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import de.rea.scanpilot.ui.common.isLandscape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -98,6 +101,49 @@ fun PageScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     val page = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
 
+    val landscape = isLandscape()
+    val filterPanel = @Composable {
+        val previews by pageVm.previews.collectAsState()
+        LaunchedEffect(page.id, page.version) { pageVm.loadPreviews(page.id, page.version) }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ScanFilter.entries.forEach { f ->
+                val selected = page.filter == f
+                Column(
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable { pageVm.setFilter(page.id, f) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val thumb = previews?.second?.get(f)
+                    Box(
+                        Modifier
+                            .size(width = 64.dp, height = 84.dp)
+                            .border(
+                                if (selected) 3.dp else 1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(6.dp),
+                            )
+                            .padding(3.dp),
+                    ) {
+                        if (thumb != null) {
+                            Image(thumb.asImageBitmap(), f.label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                    Text(
+                        f.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        var brightness by remember(page.id, page.version) { mutableFloatStateOf(page.brightness.toFloat()) }
+        var contrast by remember(page.id, page.version) { mutableFloatStateOf(page.contrast.toFloat()) }
+        AdjustSlider("Helligkeit", brightness, { brightness = it }) { pageVm.setAdjustments(page.id, brightness.toInt(), contrast.toInt()) }
+        AdjustSlider("Kontrast", contrast, { contrast = it }) { pageVm.setAdjustments(page.id, brightness.toInt(), contrast.toInt()) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -111,50 +157,10 @@ fun PageScreen(
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.navigationBarsPadding()) {
-                    if (showFilters) {
-                        val previews by pageVm.previews.collectAsState()
-                        LaunchedEffect(page.id, page.version) { pageVm.loadPreviews(page.id, page.version) }
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            ScanFilter.entries.forEach { f ->
-                                val selected = page.filter == f
-                                Column(
-                                    Modifier.clip(RoundedCornerShape(8.dp)).clickable { pageVm.setFilter(page.id, f) },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    val thumb = previews?.second?.get(f)
-                                    Box(
-                                        Modifier
-                                            .size(width = 64.dp, height = 84.dp)
-                                            .border(
-                                                if (selected) 3.dp else 1.dp,
-                                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                                RoundedCornerShape(6.dp),
-                                            )
-                                            .padding(3.dp),
-                                    ) {
-                                        if (thumb != null) {
-                                            Image(thumb.asImageBitmap(), f.label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                        }
-                                    }
-                                    Text(
-                                        f.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                        var brightness by remember(page.id, page.version) { mutableFloatStateOf(page.brightness.toFloat()) }
-                        var contrast by remember(page.id, page.version) { mutableFloatStateOf(page.contrast.toFloat()) }
-                        AdjustSlider("Helligkeit", brightness, { brightness = it }) { pageVm.setAdjustments(page.id, brightness.toInt(), contrast.toInt()) }
-                        AdjustSlider("Kontrast", contrast, { contrast = it }) { pageVm.setAdjustments(page.id, brightness.toInt(), contrast.toInt()) }
-                    }
+                    if (showFilters && !landscape) filterPanel()
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Tool(Icons.Default.FilterBAndW, "Filter") { showFilters = !showFilters }
                         Tool(Icons.Default.Crop, "Zuschnitt") { onCrop(page.id) }
@@ -179,10 +185,18 @@ fun PageScreen(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { pages[it].id }) { index ->
-                val p = pages[index]
-                ZoomableBox(Modifier.fillMaxSize().padding(16.dp)) {
-                    PageImage(vm.store.finalFile(docId, p.id), p.version, Modifier.fillMaxSize())
+            Row(Modifier.fillMaxSize()) {
+                HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxHeight(), key = { pages[it].id }) { index ->
+                    val p = pages[index]
+                    ZoomableBox(Modifier.fillMaxSize().padding(16.dp)) {
+                        PageImage(vm.store.finalFile(docId, p.id), p.version, Modifier.fillMaxSize())
+                    }
+                }
+                // Quer neben dem Bild, darunter bliebe für die Seite kein Platz.
+                if (showFilters && landscape) {
+                    Surface(tonalElevation = 3.dp, modifier = Modifier.width(340.dp).fillMaxHeight()) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) { filterPanel() }
+                    }
                 }
             }
         }
@@ -222,7 +236,7 @@ private fun AdjustSlider(label: String, value: Float, onChange: (Float) -> Unit,
 @Composable
 private fun Tool(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(
-        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 5.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, label)

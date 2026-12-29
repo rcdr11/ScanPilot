@@ -1,5 +1,10 @@
 package de.rea.scanpilot.ui.text
 
+import androidx.compose.material3.AlertDialog
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -71,6 +76,14 @@ fun TextScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
     val gate = rememberAiGate(docId, onSettings)
     val pages = doc?.pages.orEmpty()
 
+    /** Nicht gespeicherte Eingaben je Seite, mit dem Text, auf dem sie beruhen. Hier statt in der Liste, damit Scrollen sie nicht verwirft. */
+    val edits = remember { mutableStateMapOf<String, Pair<String?, String>>() }
+    fun edited(page: Page) = edits[page.id]?.takeIf { it.first == page.ocrText }?.second
+    val unsaved = pages.mapNotNull { p -> edited(p)?.takeIf { it != p.ocrText.orEmpty() }?.let { p.id to it } }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val leave = { if (unsaved.isEmpty()) onBack() else confirmLeave = true }
+    BackHandler(enabled = unsaved.isNotEmpty()) { confirmLeave = true }
+
     /** Wartet auf die Rückfrage, weil vorhandener Text überschrieben würde. */
     var replace by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
@@ -89,7 +102,7 @@ fun TextScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                navigationIcon = { IconButton(onClick = { leave() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
                 title = { Text("Erkannter Text") },
                 actions = {
                     IconButton(onClick = { copy(context, doc?.fullText.orEmpty()) }) { Icon(Icons.Default.ContentCopy, "Alles kopieren") }
@@ -101,7 +114,7 @@ fun TextScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
             if (aiTask != null) AiProgress(aiTask) { c.aiTasks.cancel(docId) }
             else if (docId in running) LinearProgressIndicator(Modifier.fillMaxWidth())
             aiOutcomes[docId]?.takeIf { it.kind == AiTaskKind.READ_TEXT }?.let { AiOutcomeCard(it) { c.aiTasks.dismissOutcome(docId) } }
@@ -123,7 +136,7 @@ fun TextScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
                     }
                 }
                 itemsIndexed(pages, key = { _, p -> p.id }) { index, page ->
-                    var text by remember(page.id, page.ocrText) { mutableStateOf(page.ocrText.orEmpty()) }
+                    val text = edited(page) ?: page.ocrText.orEmpty()
                     val changed = text != page.ocrText.orEmpty()
                     val uncertain = AiMarks.count(text)
                     Column {
@@ -144,7 +157,7 @@ fun TextScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
                         }
                         OutlinedTextField(
                             value = text,
-                            onValueChange = { text = it },
+                            onValueChange = { edits[page.id] = page.ocrText to it },
                             placeholder = { Text(if (page.ocrText == null) "Text wird erkannt …" else "Kein Text gefunden") },
                             visualTransformation = MarkHighlight,
                             modifier = Modifier.fillMaxWidth(),
@@ -157,13 +170,31 @@ fun TextScreen(docId: String, onBack: () -> Unit, onSettings: () -> Unit) {
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = { text = AiMarks.strip(text) }) { Text("Stimmt so") }
+                                TextButton(onClick = { edits[page.id] = page.ocrText to AiMarks.strip(text) }) { Text("Stimmt so") }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Änderungen speichern?") },
+            text = { Text("Du hast den Text geändert, aber noch nicht gespeichert.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLeave = false
+                    scope.launch {
+                        unsaved.forEach { (id, text) -> c.repository.updatePageText(docId, id, text) }
+                        onBack()
+                    }
+                }) { Text("Speichern") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Verwerfen") } },
+        )
     }
 
     replace?.let { (message, action) ->

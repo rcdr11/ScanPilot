@@ -1,5 +1,7 @@
 package de.rea.scanpilot.ui.settings
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,7 +61,7 @@ fun SettingsScreen(onBack: () -> Unit, onSignature: () -> Unit) {
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Section("Scannen")
             Text("Standardfilter für neue Dokumente", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
             ScanFilter.entries.forEach { f ->

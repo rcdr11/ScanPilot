@@ -9,6 +9,8 @@ import de.rea.scanpilot.ocr.BusinessCardParser
 import de.rea.scanpilot.ocr.ContactCard
 import de.rea.scanpilot.pdf.PdfOptions
 import de.rea.scanpilot.ui.common.ShareUtil
+import de.rea.scanpilot.ui.common.userText
+import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,7 +19,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 
 enum class ExportTarget { SHARE, SAVE, PRINT, OPEN }
 
@@ -99,7 +100,7 @@ class DocumentViewModel(private val c: AppContainer, val docId: String) : ViewMo
             c.repository.recognizeText(docId, force)
             _events.emit(DocEvent.Message("Texterkennung abgeschlossen – das Dokument ist durchsuchbar."))
         } catch (e: Exception) {
-            _events.emit(DocEvent.Message("Texterkennung fehlgeschlagen: ${e.message}"))
+            _events.emit(DocEvent.Message("Texterkennung fehlgeschlagen: ${e.userText()}"))
         }
     }
 
@@ -131,7 +132,7 @@ class DocumentViewModel(private val c: AppContainer, val docId: String) : ViewMo
         try {
             block()
         } catch (e: Exception) {
-            _events.emit(DocEvent.Message(e.message ?: "Unbekannter Fehler"))
+            _events.emit(DocEvent.Message(e.userText()))
         } catch (e: OutOfMemoryError) {
             _events.emit(DocEvent.Message("Zu wenig Arbeitsspeicher – bitte eine stärkere Komprimierung wählen."))
         } finally {

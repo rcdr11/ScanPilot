@@ -1,5 +1,9 @@
 package de.rea.scanpilot.ui.page
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import de.rea.scanpilot.ui.common.isLandscape
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,14 +99,25 @@ fun CropPageScreen(docId: String, pageId: String, onDone: () -> Unit) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(
-                "Ziehe die Ecken auf die Kanten des Dokuments. Anmerkungen auf dieser Seite werden dabei entfernt.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            preview?.let { bmp ->
-                CropEditor(bmp, quad, onChange = { vm.quad.value = it }, modifier = Modifier.fillMaxSize().padding(16.dp))
+            val hint = @Composable { modifier: Modifier ->
+                Text(
+                    "Ziehe die Ecken auf die Kanten des Dokuments. Anmerkungen auf dieser Seite werden dabei entfernt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            val editor = @Composable { modifier: Modifier ->
+                preview?.let { bmp -> CropEditor(bmp, quad, onChange = { vm.quad.value = it }, modifier = modifier.padding(16.dp)) }
+            }
+            if (isLandscape()) {
+                Row(Modifier.fillMaxSize()) {
+                    hint(Modifier.width(180.dp))
+                    editor(Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                hint(Modifier)
+                editor(Modifier.fillMaxSize())
             }
         }
     }

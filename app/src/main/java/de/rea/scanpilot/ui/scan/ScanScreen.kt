@@ -1,10 +1,13 @@
 package de.rea.scanpilot.ui.scan
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
+import android.net.Uri
+import android.provider.Settings
 import android.util.Size
 import android.view.Surface
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -21,6 +24,7 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,8 +37,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,10 +55,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
@@ -67,10 +74,8 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,6 +92,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -110,23 +116,30 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.rea.scanpilot.data.ScanMode
 import de.rea.scanpilot.imaging.DocumentDetector
 import de.rea.scanpilot.imaging.QrDecoder
-import de.rea.scanpilot.imaging.Raster
 import de.rea.scanpilot.imaging.Quad
+import de.rea.scanpilot.imaging.Raster
 import de.rea.scanpilot.ui.common.BusyOverlay
+import de.rea.scanpilot.ui.common.DiscardDialog
 import de.rea.scanpilot.ui.common.appViewModel
-import kotlinx.coroutines.launch
+import de.rea.scanpilot.ui.common.findActivity
+import de.rea.scanpilot.ui.common.isLandscape
 import java.util.concurrent.Executors
 import kotlin.math.min
+import kotlinx.coroutines.launch
 
 private val cameraModes = listOf(ScanMode.WHITEBOARD, ScanMode.BOOK, ScanMode.DOCUMENT, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
 
@@ -134,13 +147,12 @@ private val cameraModes = listOf(ScanMode.WHITEBOARD, ScanMode.BOOK, ScanMode.DO
 private val SIDE_WIDTH = 148.dp
 
 @Composable
-private fun isLandscape() = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-@Composable
 fun ScanScreen(
     initialMode: ScanMode,
     targetDocId: String?,
     startWithGallery: Boolean,
+    /** Aus einer anderen App geteilte Bilder; sie ersetzen beim Start die Auswahl aus der Galerie. */
+    takeShared: () -> List<Uri>,
     onClose: () -> Unit,
     onDone: (docId: String) -> Unit,
 ) {
@@ -148,6 +160,7 @@ fun ScanScreen(
     val phase by vm.phase.collectAsState()
     val saving by vm.saving.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         if (uris.isNotEmpty()) vm.addGallery(uris) else if (startWithGallery && vm.shots.value.isEmpty()) onClose()
     }
@@ -157,48 +170,91 @@ fun ScanScreen(
     LaunchedEffect(Unit) {
         if (startWithGallery && !galleryOpened) {
             galleryOpened = true
-            pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            val shared = takeShared()
+            if (shared.isNotEmpty()) vm.addGallery(shared)
+            else pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
     }
     LaunchedEffect(Unit) {
         vm.events.collect { e ->
             when (e) {
                 is ScanEvent.Done -> onDone(e.docId)
+                ScanEvent.NothingImported -> if (!cameraEnabled) {
+                    Toast.makeText(context, "Bild konnte nicht gelesen werden", Toast.LENGTH_LONG).show()
+                    onClose()
+                }
                 is ScanEvent.Message -> launch { snackbar.showSnackbar(e.text) }
             }
         }
     }
+    val shots by vm.shots.collectAsState()
+    var confirmClose by remember { mutableStateOf(false) }
+    val requestClose = { if (shots.isEmpty()) onClose() else confirmClose = true }
     val openGallery = { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     Box(Modifier.fillMaxSize()) {
         when (phase) {
             ScanPhase.CAMERA -> if (cameraEnabled) {
-                CameraPhase(vm, showModes = targetDocId == null, onClose = onClose, onGallery = openGallery)
+                CameraPhase(vm, showModes = targetDocId == null, onClose = requestClose, onGallery = openGallery)
             } else {
                 Box(Modifier.fillMaxSize().background(Color.Black))
             }
             ScanPhase.REVIEW -> ReviewPhase(
                 vm,
-                onBack = { if (cameraEnabled) vm.backToCamera() else onClose() },
+                onBack = { if (cameraEnabled) vm.backToCamera() else requestClose() },
                 onMore = { cameraEnabled = true; vm.backToCamera() },
                 allowMore = vm.shotLimit == 0,
                 onGallery = openGallery,
+                // Reiner Galerie-Import: ohne Bilder gibt es hier nichts mehr zu tun, die Kamera ist nicht gestartet.
+                onEmpty = { if (!cameraEnabled) onClose() },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (isLandscape()) 24.dp else 140.dp))
         BusyOverlay(if (saving) "Seiten werden entzerrt und gespeichert …" else null)
     }
+
+    if (confirmClose) {
+        DiscardDialog(
+            if (shots.size == 1) "Aufnahme verwerfen?" else "${shots.size} Aufnahmen verwerfen?",
+            "Sie sind noch nicht gespeichert.",
+            onDismiss = { confirmClose = false },
+        ) { confirmClose = false; onClose() }
+    }
 }
 
 // ------------------------------------------------------------------ Kamera
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Unit, onGallery: () -> Unit) {
     val context = LocalContext.current
+    var blocked by remember { mutableStateOf(false) }
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
-    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        // Nach mehrfachem Ablehnen fragt Android nicht mehr, dann hilft nur noch der Weg über die Systemeinstellungen.
+        val activity = context.findActivity()
+        blocked = !ok && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    }
+    LifecycleResumeEffect(Unit) {
+        granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        onPauseOrDispose { }
+    }
+    // Heller Text auf schwarzem Grund: Uhr, Akku und Navigationstasten müssen hier hell sein.
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        val bars = context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
+        val lightStatus = bars?.isAppearanceLightStatusBars
+        val lightNavigation = bars?.isAppearanceLightNavigationBars
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose {
+            lightStatus?.let { bars.isAppearanceLightStatusBars = it }
+            lightNavigation?.let { bars.isAppearanceLightNavigationBars = it }
+        }
+    }
     LaunchedEffect(Unit) { if (!granted) askPermission.launch(Manifest.permission.CAMERA) }
     BackHandler(onBack = onClose)
 
@@ -286,6 +342,7 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
 
     fun capture() {
         if (vm.capturing) return
+        if (vm.shotLimit > 0 && vm.shots.value.size >= vm.shotLimit) return vm.review()
         imageCapture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
         val file = vm.newCaptureFile()
         vm.onCaptureStarted()
@@ -313,13 +370,12 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
     val landscape = isLandscape()
     val limit = vm.shotLimit
     val hint = when {
-        !granted -> "Kamerazugriff erlauben oder Bilder aus der Galerie wählen"
+        !granted -> null
         qrMode -> "QR-Code ins Bild halten"
         mode == ScanMode.ID_CARD -> if (shots.isEmpty()) "Vorderseite des Ausweises aufnehmen" else "Jetzt die Rückseite aufnehmen"
         mode == ScanMode.BUSINESS_CARD -> "Visitenkarte im Rahmen ausrichten"
         mode == ScanMode.BOOK -> "Aufgeschlagene Doppelseite aufnehmen"
-        auto && !autoStarted && landscape -> "Tippe auf das Bild, um automatisch aufzunehmen"
-        auto && !autoStarted -> "Tippe auf das Bild, wenn du bereit bist – Kanten werden erkannt und automatisch ausgelöst"
+        auto && !autoStarted -> "Tippe auf das Bild, um automatisch aufzunehmen"
         liveQuad == null -> "Dokument suchen …"
         auto && steady > 0f -> "Ruhig halten …"
         else -> "Dokument erkannt"
@@ -373,8 +429,23 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                     }
                     if (flashAlpha > 0f) drawRect(Color.White.copy(alpha = flashAlpha))
                 }
+            } else {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(
+                        "Zum Scannen braucht ScanPilot die Kamera. Bilder aus der Galerie gehen auch ohne.",
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(onClick = {
+                        if (blocked) {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                        } else {
+                            askPermission.launch(Manifest.permission.CAMERA)
+                        }
+                    }) { Text(if (blocked) "In den Einstellungen erlauben" else "Kamera erlauben") }
+                }
             }
-            Text(
+            if (hint != null) Text(
                 hint,
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
@@ -388,11 +459,18 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
     }
     val modeItems = @Composable {
         cameraModes.forEach { m ->
+            val visible = remember { BringIntoViewRequester() }
+            LaunchedEffect(m == mode, landscape) { if (m == mode) visible.bringIntoView() }
             Text(
                 m.label,
-                color = if (m == mode) Color(0xFFFFC83D) else Color.White,
+                color = when {
+                    m == mode -> Color(0xFFFFC83D)
+                    shots.isEmpty() -> Color.White
+                    else -> Color.White.copy(alpha = 0.4f) // mit Aufnahmen ist der Modus festgelegt
+                },
                 fontWeight = if (m == mode) FontWeight.Bold else FontWeight.Normal,
                 modifier = Modifier
+                    .bringIntoViewRequester(visible)
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(enabled = shots.isEmpty() || m == mode) { vm.mode.value = m }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -551,7 +629,7 @@ private fun fitRect(w: Float, h: Float, aspect: Float): Rect {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Unit, allowMore: Boolean, onGallery: () -> Unit) {
+private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Unit, allowMore: Boolean, onGallery: () -> Unit, onEmpty: () -> Unit) {
     val shots by vm.shots.collectAsState()
     var selected by remember { mutableStateOf(0) }
     if (shots.isEmpty()) return
@@ -562,7 +640,7 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
     val actions = @Composable {
         IconButton(onClick = { vm.redetect(shot.id) }) { Icon(Icons.Default.AutoFixHigh, "Kanten automatisch erkennen") }
         IconButton(onClick = { vm.setQuad(shot.id, Quad.FULL) }) { Icon(Icons.Default.CropFree, "Ganzes Bild verwenden") }
-        IconButton(onClick = { vm.remove(shot.id) }) { Icon(Icons.Default.Delete, "Aufnahme verwerfen") }
+        IconButton(onClick = { vm.remove(shot.id); if (vm.shots.value.isEmpty()) onEmpty() }) { Icon(Icons.Default.Delete, "Aufnahme verwerfen") }
     }
     val thumbnail = @Composable { i: Int, s: Shot ->
         Image(
