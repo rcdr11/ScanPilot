@@ -30,6 +30,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -557,16 +559,86 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
     val shot = shots[index]
     BackHandler(onBack = onBack)
 
+    val actions = @Composable {
+        IconButton(onClick = { vm.redetect(shot.id) }) { Icon(Icons.Default.AutoFixHigh, "Kanten automatisch erkennen") }
+        IconButton(onClick = { vm.setQuad(shot.id, Quad.FULL) }) { Icon(Icons.Default.CropFree, "Ganzes Bild verwenden") }
+        IconButton(onClick = { vm.remove(shot.id) }) { Icon(Icons.Default.Delete, "Aufnahme verwerfen") }
+    }
+    val thumbnail = @Composable { i: Int, s: Shot ->
+        Image(
+            s.preview.asImageBitmap(), "Seite ${i + 1}",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .width(48.dp)
+                .aspectRatio(0.75f)
+                .clip(RoundedCornerShape(4.dp))
+                .border(if (i == index) 3.dp else 1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                .clickable { selected = i },
+        )
+    }
+
+    if (isLandscape()) {
+        // Quer: Bild über die volle Höhe, Seitenleiste links und Aktionen rechts daneben.
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Row(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
+                Column(Modifier.width(SIDE_WIDTH).fillMaxHeight().padding(start = 4.dp)) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück zur Kamera") }
+                    Text(
+                        "Zuschneiden ${index + 1}/${shots.size}",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                    if (shots.size > 1) {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { itemsIndexed(shots, key = { _, s -> s.id }) { i, s -> thumbnail(i, s) } }
+                    }
+                }
+                CropEditor(
+                    bitmap = shot.preview,
+                    quad = shot.quad,
+                    onChange = { vm.setQuad(shot.id, it) },
+                    modifier = Modifier.weight(1f).fillMaxHeight().padding(12.dp),
+                )
+                Column(Modifier.width(SIDE_WIDTH).fillMaxHeight().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row { actions() }
+                    if (shot.detecting) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+                    Text(
+                        "Ziehe die Ecken auf die Kanten des Dokuments.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (allowMore) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                                Icon(Icons.Default.AddAPhoto, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Mehr", maxLines = 1)
+                            }
+                            IconButton(onClick = onGallery) { Icon(Icons.Default.PhotoLibrary, "Aus Galerie hinzufügen") }
+                        }
+                    }
+                    Button(onClick = { vm.save() }, contentPadding = PaddingValues(horizontal = 16.dp)) {
+                        Icon(Icons.Default.Crop, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Speichern", maxLines = 1)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück zur Kamera") } },
                 title = { Text("Zuschneiden ${index + 1}/${shots.size}") },
-                actions = {
-                    IconButton(onClick = { vm.redetect(shot.id) }) { Icon(Icons.Default.AutoFixHigh, "Kanten automatisch erkennen") }
-                    IconButton(onClick = { vm.setQuad(shot.id, Quad.FULL) }) { Icon(Icons.Default.CropFree, "Ganzes Bild verwenden") }
-                    IconButton(onClick = { vm.remove(shot.id) }) { Icon(Icons.Default.Delete, "Aufnahme verwerfen") }
-                },
+                actions = { actions() },
             )
         },
         bottomBar = {
@@ -575,16 +647,7 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
                     if (shots.size > 1) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
                             itemsIndexed(shots, key = { _, s -> s.id }) { i, s ->
-                                Image(
-                                    s.preview.asImageBitmap(), "Seite ${i + 1}",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .width(48.dp)
-                                        .aspectRatio(0.75f)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .border(if (i == index) 3.dp else 1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
-                                        .clickable { selected = i },
-                                )
+                                thumbnail(i, s)
                             }
                         }
                     }

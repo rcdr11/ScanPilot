@@ -18,7 +18,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -165,7 +172,10 @@ fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit, onScan: (mode: 
             if (selection.isEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = { showSheet = true },
-                    modifier = Modifier.semantics { contentDescription = "Scannen" },
+                    // Im Querformat liegt die Navigationsleiste seitlich, das Scaffold rückt den Knopf dort nicht ein.
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))
+                        .semantics { contentDescription = "Scannen" },
                     icon = { Icon(Icons.Default.DocumentScanner, null) },
                     text = { Text("Scannen") },
                 )
