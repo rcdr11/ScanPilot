@@ -73,18 +73,19 @@ class DocumentRepository(
      * Schneidet eine Aufnahme zu und rechnet sie glatt. Ein aufgeschlagenes Buch ergibt zwei Seiten in Lesereihenfolge.
      * Ausweise, Visitenkarten und Whiteboards werden nur entzerrt.
      */
-    suspend fun flattenShot(source: Uri, quad: Quad, mode: ScanMode): List<Bitmap> = withContext(Dispatchers.Default) {
+    suspend fun flattenShot(source: Uri, quad: Quad, mode: ScanMode, spread: Boolean): List<Bitmap> = withContext(Dispatchers.Default) {
         val photo = BitmapIO.decodeUri(context, source, BitmapIO.PHOTO_SIDE).let { bmp -> Raster(bmp).also { bmp.recycle() } }
-        if (mode != ScanMode.BOOK) {
+        if (!spread) {
             return@withContext listOf(PageFlattener.flatten(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode)).toBitmap())
         }
-        val spread = PageFlattener.flattenSpread(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode))
-        val pages = if (spread.sideways && isUpsideDown(spread.pages)) spread.pages.reversed().map { it.rotated(180) } else spread.pages
+        // Im Buchmodus darf auch ein einzelnes Blatt dabei sein; sonst steht schon fest, dass geteilt wird.
+        val halves = PageFlattener.flattenSpread(photo, quad, BitmapIO.MAX_SIDE, flattenOptions(mode), force = mode != ScanMode.BOOK)
+        val pages = if (halves.sideways && isUpsideDown(halves.pages)) halves.pages.reversed().map { it.rotated(180) } else halves.pages
         pages.map { it.toBitmap() }
     }
 
     private fun flattenOptions(mode: ScanMode): PageFlattener.Options {
-        val paper = mode == ScanMode.DOCUMENT || mode == ScanMode.BOOK
+        val paper = mode == ScanMode.AUTO || mode == ScanMode.DOCUMENT || mode == ScanMode.BOOK
         return PageFlattener.Options(unbend = paper && settings.current.unbend, removeFingers = paper && settings.current.removeFingers)
     }
 

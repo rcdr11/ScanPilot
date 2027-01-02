@@ -40,7 +40,10 @@ internal class EdgeCleaner private constructor(
         fun analyse(page: Raster, openSide: Int): EdgeCleaner? {
             val w = page.w
             val h = page.h
-            val white = PageFlattener.blur(IntArray(w * h) { Raster.whiteness(page.px[it]) }, w, h, 1)
+            // Farben an der Papierfarbe messen, sonst verschwimmen Finger und Papier im blauen Tageslicht.
+            val tone = page.tone()
+            val neutral = Raster(w, h, IntArray(w * h) { Raster.balanced(page.px[it], tone) })
+            val white = PageFlattener.blur(IntArray(w * h) { Raster.whiteness(neutral.px[it]) }, w, h, 1)
             val gw = max(2, w / CELL)
             val gh = max(2, h / CELL)
             // Papierhelligkeit je Feld: oberes Viertel, damit Schrift nicht zählt
@@ -63,7 +66,7 @@ internal class EdgeCleaner private constructor(
             val foreign = BooleanArray(w * h) { white[it] < 0.5f * paperAt(it % w, it / w) }
             val mask = BooleanArray(w * h)
 
-            markFingers(page, foreign, mask, w, h)
+            markFingers(neutral, foreign, mask, w, h)
             markRims(foreign, mask, w, h, openSide)
             markCorners(foreign, mask, w, h)
             if (mask.none { it }) return null

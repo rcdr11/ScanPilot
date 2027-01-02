@@ -19,9 +19,11 @@ object PageFlattener {
     /** Mindestunterschied zwischen Blatt und Unterlage, ab dem einer Kante getraut wird. */
     private const val MIN_STEP = 22f
     /** So viel dunkler als die Seiten ist der Buchfalz mindestens auf vier Fünfteln seiner Länge. */
-    private const val MIN_FOLD = 13
+    private const val MIN_FOLD = 0.38f
     private const val COVER = 9
     private const val INSET = 1.5f
+    /** Kantenverlauf so weit mitteln: Ein Sprung um ein Pixel stellte sonst die Schrift daneben schräg. */
+    private const val EASE = 7
     /** Markierung für Stellen außerhalb des Fotos (Deckkraft 0, kommt im Foto nicht vor). */
     private const val OUTSIDE = 0
 
@@ -45,6 +47,14 @@ object PageFlattener {
             return flattenUpright(src, turned(quad), maxSide, options, side).rotated(90)
         }
         return finish(src, view, patch, flat, maxSide, options, openSide)
+    }
+
+    /** Grob gefundene Ecken auf die Stelle ziehen, an der sich die nachgefahrenen Blattkanten wirklich treffen. */
+    fun refine(src: Raster, quad: Quad): Quad {
+        val view = View(src, quad)
+        val p = Patch.along(view, -1).corners.map(view::toSource)
+            .map { Pt((it.x / src.w).coerceIn(0f, 1f), (it.y / src.h).coerceIn(0f, 1f)) }
+        return Quad(p[0], p[1], p[2], p[3])
     }
 
     private fun flattenUpright(src: Raster, quad: Quad, maxSide: Int, options: Options, openSide: Int): Raster {
@@ -73,9 +83,10 @@ object PageFlattener {
     /**
      * Aufgeschlagenes Buch: am Falz trennen und beide Seiten einzeln glätten. Quer fotografierte Bücher werden um
      * 90 Grad gegen den Uhrzeigersinn aufgerichtet; liegen sie dann auf dem Kopf, muss der Aufrufer sie wenden.
+     * Ein Hochformat ohne erkennbaren Falz bleibt eine Seite, außer mit [force].
      */
-    fun flattenSpread(src: Raster, quad: Quad, maxSide: Int, options: Options = Options()): Spread {
-        val (halves, sideways) = splitSpread(src, quad) ?: return Spread(listOf(flatten(src, quad, maxSide, options)), false)
+    fun flattenSpread(src: Raster, quad: Quad, maxSide: Int, options: Options = Options(), force: Boolean = false): Spread {
+        val (halves, sideways) = splitSpread(src, quad, force) ?: return Spread(listOf(flatten(src, quad, maxSide, options)), false)
         return Spread(
             halves.map { (q, open) ->
                 if (sideways) flattenUpright(src, turned(q), maxSide, options, if (open == BOTTOM) RIGHT else LEFT)
@@ -85,41 +96,95 @@ object PageFlattener {
         )
     }
 
-    /** Die zwei Hälften mit ihrer offenen (Falz-)Seite; zweiter Wert: Der Falz liegt im Foto waagrecht. */
-    private fun splitSpread(src: Raster, quad: Quad): Pair<List<Pair<Quad, Int>>, Boolean>? {
-        val v = View(src, quad)
-        val vertical = v.w >= v.h // Falz verläuft senkrecht, wenn die Doppelseite breiter als hoch ist
+    /**
+     * Falz einer aufgeschlagenen Doppelseite in der Blattansicht, von [s0] am Anfang bis [s1] am Ende.
+     * [score]: wie durchgehend dunkel er ist (0..1), [ink]: Druck quer über den Falz, [lines]: über 1, wenn die
+     * Textzeilen quer zum Falz laufen wie in einem Buch, unter 1, wenn sie ihm folgen wie bei einem gefalteten Brief.
+     */
+    internal class Fold(val vertical: Boolean, val s0: Float, val s1: Float, val score: Float, val ink: Float, val lines: Float)
+
+    internal fun fold(v: View): Fold {
+        val vertical = v.w >= v.h // Der Falz teilt immer die längere Seite
         val length = if (vertical) v.h else v.w
         val across = if (vertical) v.w else v.h
         val lum = blur(IntArray(v.ana.px.size) { Raster.luma(v.ana.px[it]) }, v.ana.w, v.ana.h, 1)
         fun at(along: Int, pos: Int) = if (vertical) lum[(v.m + along) * v.ana.w + v.m + pos] else lum[(v.m + pos) * v.ana.w + v.m + along]
-        val from = (across * 0.38f).toInt()
-        val n = (across * 0.24f).toInt()
-        // Der Falz ist ein durchgehender dunkler Strich zwischen zwei hellen Seiten.
-        val reach = max(4, across / 60)
-        val path = bestPath(length, n, 0.6f) { i, k ->
-            val p = from + k
-            (min(at(i, p - reach), at(i, p + reach)) - at(i, p)).coerceIn(-20, 60) / 20f
+        val from = (across * 0.4f).toInt()
+        val n = (across * 0.2f).toInt()
+        // Zwischen den Seiten liegt ein durchgehender dunkler Strich, bei dicken Büchern eine breite Mulde.
+        val near = max(3, across / 110)
+        val wide = max(6, across / 35)
+        val dark = Array(length) { i ->
+            FloatArray(n) { k ->
+                val p = from + k
+                val c = at(i, p)
+                val side = { r: Int -> (min(at(i, p - r), at(i, p + r)) - c) / max(40f, c.toFloat()) }
+                (max(side(near), side(wide)) / 0.08f).coerceIn(-0.5f, 1f)
+            }
         }
-        // Hochformat ohne durchgehenden Falz ist keine quer liegende Doppelseite, sondern ein einzelnes Blatt. Anders als
-        // eine gedruckte Linie reicht der Falz bis an beide Blattränder.
-        val depth = IntArray(length) { i -> (from + path[i]).let { min(at(i, it - reach), at(i, it + reach)) - at(i, it) } }
-        fun median(a: Double, b: Double) = depth.copyOfRange((length * a).toInt(), (length * b).toInt()).sorted().let { it[it.size / 2] }
-        if (!vertical && (depth.sorted()[length / 5] < MIN_FOLD || min(median(0.02, 0.1), median(0.9, 0.98)) < MIN_FOLD / 2)) return null
-        val top = edgeCurve(v, if (vertical) TOP else LEFT)
-        val bottom = edgeCurve(v, if (vertical) BOTTOM else RIGHT)
-        val s0 = from + path.copyOfRange(length / 20, length / 5).average().toFloat()
-        val s1 = from + path.copyOfRange(length * 4 / 5, length * 19 / 20).average().toFloat()
-        val e0 = top[s0.roundToInt()] - v.m
-        val e1 = bottom[s1.roundToInt()] - v.m
+        var best = -9f
+        var b0 = n / 2
+        var b1 = n / 2
+        val tilt = max(2, across / 25)
+        for (p0 in 0 until n) for (p1 in max(0, p0 - tilt)..min(n - 1, p0 + tilt)) {
+            var sum = 0f
+            for (i in length / 50 until length - length / 50 step 2) {
+                // Der Falz ist leicht gebogen: ein Feld Spielraum nach beiden Seiten
+                val p = p0 + ((p1 - p0) * i.toFloat() / length).roundToInt()
+                sum += max(dark[i][p], max(dark[i][max(0, p - 1)], dark[i][min(n - 1, p + 1)]))
+            }
+            val off = abs((p0 + p1) / 2f - n / 2f) / (n / 2f)
+            val value = sum / ((length - 2 * (length / 50)) / 2f) - 0.15f * off * off
+            if (value > best) { best = value; b0 = p0; b1 = p1 }
+        }
+        // Druck, der über den Falz läuft: starke Helligkeitswechsel entlang zweier Linien dicht daneben
+        var ink = 0
+        var seen = 0
+        for (i in 2 until length - 2) {
+            val p = from + b0 + ((b1 - b0) * i.toFloat() / length).roundToInt()
+            for (q in intArrayOf(p - wide, p + wide)) { seen++; if (abs(at(i + 2, q) - at(i - 2, q)) > 14) ink++ }
+        }
+        return Fold(vertical, (from + b0).toFloat(), (from + b1).toFloat(), best, ink.toFloat() / seen, lineRatio(length, across) { i, p -> at(i, p) })
+    }
+
+    /** Zeilen erzeugen über kurze Strecken gemittelt viel Wechsel quer zu ihrer Richtung und wenig entlang. */
+    private inline fun lineRatio(length: Int, across: Int, at: (Int, Int) -> Int): Float {
+        val run = max(12, across / 25)
+        var along = 0f
+        var cross = 0f
+        for (i in length / 12 until length * 11 / 12 - run - 2 step 3) for (p in across / 12 until across * 11 / 12 - run - 2 step run / 2) {
+            var a = 0
+            var b = 0
+            for (k in 0 until run) { a += at(i + 2, p + k) - at(i, p + k); b += at(i + k, p + 2) - at(i + k, p) }
+            along += abs(a).toFloat() / run
+            cross += abs(b).toFloat() / run
+        }
+        return along / max(0.001f, cross)
+    }
+
+    /** Liegt im Rahmen eine aufgeschlagene Doppelseite (Buch, Heft) und kein einzelnes Blatt? */
+    fun isSpread(src: Raster, quad: Quad): Boolean = isSpread(fold(View(src, quad)))
+
+    private fun isSpread(f: Fold) = f.score > MIN_FOLD && f.ink < 0.13f && f.lines > 1f
+
+    /** Die zwei Hälften mit ihrer offenen (Falz-)Seite; zweiter Wert: Der Falz liegt im Foto waagrecht. */
+    private fun splitSpread(src: Raster, quad: Quad, force: Boolean): Pair<List<Pair<Quad, Int>>, Boolean>? {
+        val v = View(src, quad)
+        val f = fold(v)
+        // Hochformat ohne Falz ist keine quer liegende Doppelseite, sondern ein einzelnes Blatt.
+        if (!force && !f.vertical && !isSpread(f)) return null
+        val top = edgeCurve(v, if (f.vertical) TOP else LEFT)
+        val bottom = edgeCurve(v, if (f.vertical) BOTTOM else RIGHT)
+        val e0 = top[f.s0.roundToInt()] - v.m
+        val e1 = bottom[f.s1.roundToInt()] - v.m
         fun back(x: Float, y: Float) = v.toSource(Pt(v.m + x, v.m + y)).let { Pt((it.x / src.w).coerceIn(0f, 1f), (it.y / src.h).coerceIn(0f, 1f)) }
-        return if (vertical) {
-            val a = back(s0, e0)
-            val b = back(s1, v.h - e1)
+        return if (f.vertical) {
+            val a = back(f.s0, e0)
+            val b = back(f.s1, v.h - e1)
             listOf(Quad(quad.tl, a, b, quad.bl) to RIGHT, Quad(a, quad.tr, quad.br, b) to LEFT) to false
         } else {
-            val a = back(e0, s0)
-            val b = back(v.w - e1, s1)
+            val a = back(e0, f.s0)
+            val b = back(v.w - e1, f.s1)
             listOf(Quad(quad.tl, quad.tr, b, a) to BOTTOM, Quad(a, b, quad.br, quad.bl) to TOP) to true
         }
     }
@@ -188,6 +253,55 @@ object PageFlattener {
         return path
     }
 
+    /** Richtung im Farbraum, in der sich Blatt und Unterlage am deutlichsten unterscheiden. */
+    private class Axis(private val r: Float, private val g: Float, private val b: Float, val paper: Int) {
+        fun of(c: Int) = (r * Raster.red(c) + g * Raster.green(c) + b * Raster.blue(c)).roundToInt()
+    }
+
+    /** Mittlere Papierfarbe entlang einer Seite: Median je Kanal innerhalb des Blattes. */
+    private inline fun paperTone(a: Raster, length: Int, m: Int, refDepth: Int, index: (Int, Int) -> Int): Int {
+        val hist = Array(3) { IntArray(256) }
+        var n = 0
+        for (i in 0 until length step 3) for (d in m + m / 3 until refDepth step 3) {
+            val c = a.px[index(i, d)]
+            if (c == OUTSIDE) continue
+            hist[0][Raster.red(c)]++; hist[1][Raster.green(c)]++; hist[2][Raster.blue(c)]++
+            n++
+        }
+        return if (n == 0) -1 else Raster.argb(Raster.median(hist[0], n), Raster.median(hist[1], n), Raster.median(hist[2], n))
+    }
+
+    /**
+     * Lernt die Trennrichtung aus den Streifen innen und außen entlang einer Seite (Fisher-Diskriminante). So zählt bei
+     * weißem Papier auf Holz die Helligkeit, bei einem hellblauen Umschlag auf hellem Holz der Farbton.
+     */
+    private inline fun paperAxis(a: Raster, length: Int, m: Int, refDepth: Int, index: (Int, Int) -> Int): Axis {
+        val tone = paperTone(a, length, m, refDepth, index)
+        val n = IntArray(2)
+        val mean = Array(2) { DoubleArray(3) }
+        val cov = Array(2) { Array(3) { DoubleArray(3) } }
+        val rgb = DoubleArray(3)
+        for (i in 0 until length step 2) for (d in 0 until refDepth) {
+            val side = if (d < m * 2 / 3) 0 else if (d >= m + m / 3) 1 else continue
+            val c = a.px[index(i, d)]
+            if (c == OUTSIDE || (side == 1 && Raster.isSkin(c, tone))) continue
+            rgb[0] = Raster.red(c).toDouble(); rgb[1] = Raster.green(c).toDouble(); rgb[2] = Raster.blue(c).toDouble()
+            n[side]++
+            for (j in 0..2) { mean[side][j] += rgb[j]; for (k in 0..2) cov[side][j][k] += rgb[j] * rgb[k] }
+        }
+        if (n.any { it < length }) return Axis(0.3f, 0.59f, 0.11f, tone)
+        for (s in 0..1) {
+            for (j in 0..2) mean[s][j] /= n[s].toDouble()
+            for (j in 0..2) for (k in 0..2) cov[s][j][k] = cov[s][j][k] / n[s] - mean[s][j] * mean[s][k]
+        }
+        val q = Array(3) { j -> DoubleArray(4) { k -> if (k == 3) mean[1][j] - mean[0][j] else cov[0][j][k] + cov[1][j][k] + if (j == k) 150.0 else 0.0 } }
+        for (c in 0..2) for (r in 0..2) if (r != c) { val f = q[r][c] / q[c][c]; for (k in c..3) q[r][k] -= f * q[c][k] }
+        val x = DoubleArray(3) { q[it][3] / q[it][it] }
+        val size = sqrt(x.sumOf { it * it })
+        if (size < 1e-6) return Axis(0.3f, 0.59f, 0.11f, tone)
+        return Axis((x[0] / size).toFloat(), (x[1] / size).toFloat(), (x[2] / size).toFloat(), tone)
+    }
+
     /**
      * Verlauf einer Blattkante: für jede Stelle entlang der Seite der Abstand vom äußeren Ansichtsrand.
      * [View.m] bedeutet „genau auf der Verbindungslinie der Ecken".
@@ -203,57 +317,117 @@ object PageFlattener {
         }
         val depth = 2 * v.m
         val refDepth = min(depth + v.m, (if (side == TOP || side == BOTTOM) a.h else a.w) - 1)
-        // Papier- und Unterlagenhelligkeit entlang der Seite (gleitend, damit Schrift und Maserung nicht stören)
+        val axis = paperAxis(a, length, v.m, refDepth, ::index)
+        fun value(i: Int, d: Int) = axis.of(a.px[index(i, d)])
+        // Papier- und Unterlagenwert entlang der Seite (gleitend, damit Schrift und Maserung nicht stören)
         val paper = FloatArray(length)
         val table = FloatArray(length)
         val line = IntArray(refDepth)
         for (i in 0 until length) {
-            for (d in 0 until refDepth) line[d] = Raster.whiteness(a.px[index(i, d)])
+            for (d in 0 until refDepth) line[d] = value(i, d)
             paper[i] = percentile(line, v.m + v.m / 3, refDepth, 0.75f)
             // Nur Stellen im Foto sagen etwas über die Unterlage aus.
             val seen = (0 until v.m * 2 / 3).filter { a.px[index(i, it)] != OUTSIDE }.map { line[it] }.sorted()
-            table[i] = if (seen.size >= 4) seen[seen.size / 2].toFloat() else -1f
+            table[i] = if (seen.size >= 4) seen[seen.size / 2].toFloat() else Float.NaN
         }
-        // Wo ein Finger über die Kante ragt, ist sie nicht zu sehen; dort später gerade verbinden.
+        val p = mean(paper, 12)
+        val known = table.filter { !it.isNaN() }.sorted()
+        for (i in 0 until length) if (table[i].isNaN()) table[i] = if (known.isEmpty()) p[i] - 2 * MIN_STEP else known[known.size / 2]
+        val t = mean(table, 12)
+        // Wo ein Finger über die Kante ragt, ist sie nicht zu sehen; dort später gerade verbinden. Gezählt wird nur
+        // innerhalb des Blattes: Draußen hat auch eine Holzplatte die Farbe von Haut.
         val covered = BooleanArray(length)
         for (i in 0 until length) {
             var skin = 0
-            for (d in v.m / 2 until depth) if (Raster.isSkin(a.px[index(i, d)])) skin++
-            if (skin >= max(5, v.m / 6)) for (k in max(0, i - COVER)..min(length - 1, i + COVER)) covered[k] = true
+            for (d in v.m + v.m / 6 until depth) if (Raster.isSkin(a.px[index(i, d)], axis.paper)) skin++
+            if (skin >= max(4, v.m / 7)) for (k in max(0, i - COVER)..min(length - 1, i + COVER)) covered[k] = true
         }
-        val p = mean(paper, 12)
-        val known = table.filter { it >= 0 }.sorted()
-        val fallback = if (known.isEmpty()) 40f else known[known.size / 2]
-        for (i in 0 until length) if (table[i] < 0) table[i] = min(fallback, p[i] * 0.6f)
-        val t = mean(table, 12)
         val sums = Array(length) { i ->
             val step = p[i] - t[i]
             val prefix = FloatArray(depth + 1)
             for (d in 0 until depth) {
-                val value = if (a.px[index(i, d)] == OUTSIDE) -1f else if (step < MIN_STEP || covered[i]) 0f else ((Raster.whiteness(a.px[index(i, d)]) - (p[i] + t[i]) / 2) / (step * 0.25f)).coerceIn(-1f, 1f)
+                val value = if (a.px[index(i, d)] == OUTSIDE) -1f else if (step < MIN_STEP || covered[i]) 0f else ((value(i, d) - (p[i] + t[i]) / 2) / (step * 0.25f)).coerceIn(-1f, 1f)
                 prefix[d + 1] = prefix[d] + value
             }
             prefix
         }
         // Alles außerhalb soll Unterlage, alles innerhalb Papier sein; ohne klaren Unterschied zieht es zur geraden Linie.
-        val path = bestPath(length, depth, 1f) { i, d ->
+        val path = bestPath(length, depth, 1.5f) { i, d ->
             val s = sums[i]
             3f * (s[depth] - 2 * s[d]) / v.m - 0.1f * abs(d - v.m) / v.m
         }
         val raw = FloatArray(length) { path[it].toFloat() }
+        markDents(raw, covered)
         var i = 0
         while (i < length) {
             if (!covered[i]) { i++; continue }
             var end = i
             while (end < length && covered[end]) end++
             // Eine großflächig rötliche Unterlage ist kein Finger.
-            val before = if (i > 0) raw[i - 1] else if (end < length) raw[end] else return mean(raw, 3)
+            val before = if (i > 0) raw[i - 1] else if (end < length) raw[end] else return mean(raw, EASE)
             val after = if (end < length) raw[end] else before
             for (j in i until end) raw[j] = before + (after - before) * (j - i + 1) / (end - i + 1)
             i = end
         }
         // Knapp innerhalb der Kante bleiben, damit kein Saum der Unterlage mitkommt.
-        return mean(raw, 3).also { for (k in it.indices) it[k] += INSET }
+        return mean(raw, EASE).also { for (k in it.indices) it[k] += INSET }
+    }
+
+    /**
+     * Neben der aufgeschlagenen Buchseite liegen die Kanten der Seiten darunter. Sie haben die Farbe von Papier, verraten
+     * sich aber durch eine Stufe am Seitenrand und viele gleichlaufende Linien dahinter. Ein gedruckter Randstreifen
+     * hat diese Linien nicht und bleibt erhalten.
+     */
+    private fun withoutBlock(v: View, side: Int, curve: FloatArray): FloatArray {
+        val a = v.ana
+        val across = side == TOP || side == BOTTOM
+        val length = curve.size
+        val depth = ((if (across) v.h else v.w) * 0.2f).toInt()
+        val lum = blur(IntArray(a.px.size) { Raster.luma(a.px[it]) }, a.w, a.h, 1)
+        fun at(i: Int, d: Int) = lum[when (side) {
+            TOP -> d * a.w + v.m + i
+            BOTTOM -> (a.h - 1 - d) * a.w + v.m + i
+            LEFT -> (v.m + i) * a.w + d
+            else -> (v.m + i) * a.w + a.w - 1 - d
+        }]
+        fun step(i: Int, d: Int): Float { val inner = at(i, d + 2); return (inner - at(i, d - 2)) / max(30f, inner.toFloat()) }
+        var best = curve
+        var from = curve
+        repeat(4) {
+            val path = bestPath(length, depth, 0.4f) { i, k ->
+                val d = from[i].toInt() + 3 + k
+                if (d >= v.m + depth) -1f else step(i, d).coerceIn(-0.1f, 0.25f) * 8
+            }
+            val edge = FloatArray(length) { from[it].toInt() + 3f + path[it] }
+            if ((0 until length).count { step(it, edge[it].toInt()) > 0.05f } < length * 0.7f) return best
+            val width = (0 until length).map { edge[it] - curve[it] }.sorted()[length / 4].toInt()
+            // Mittlerer Querschnitt hinter der Kante: dunkler als die Seite und mit Linien durchzogen
+            val profile = FloatArray(max(0, width)) { j -> (0 until length).sumOf { at(it, edge[it].toInt() - 1 - j).toDouble() }.toFloat() / length }
+            val page = (0 until length).sumOf { at(it, edge[it].toInt() + 4).toDouble() }.toFloat() / length
+            if (width >= 5) {
+                val lines = (1 until width).sumOf { abs(profile[it] - profile[it - 1]).toDouble() } - (profile.max() - profile.min())
+                if (profile.average() < page * 0.95f && lines > page * 0.012f) best = edge
+            }
+            from = edge
+        }
+        return best
+    }
+
+    /** Steil nach innen und wieder zurück läuft keine Blattkante; dort liegt etwas auf dem Blatt (Finger, Stift). */
+    private fun markDents(c: FloatArray, covered: BooleanArray) {
+        val slope = 0.35f
+        val free = c.copyOf()
+        for (i in 1 until c.size) free[i] = min(free[i], free[i - 1] + slope)
+        for (i in c.size - 2 downTo 0) free[i] = min(free[i], free[i + 1] + slope)
+        var i = 0
+        while (i < c.size) {
+            if (c[i] - free[i] < 2f) { i++; continue }
+            var end = i
+            while (end < c.size && c[end] - free[end] >= 2f) end++
+            // Am Ende der Seite ist es eher eine geknickte Ecke.
+            if (i > 0 && end < c.size) for (k in max(0, i - COVER)..min(c.size - 1, end + COVER)) covered[k] = true
+            i = end
+        }
     }
 
     /**
@@ -320,7 +494,9 @@ object PageFlattener {
 
             fun along(v: View, openSide: Int): Patch {
                 val e = List(4) { side ->
-                    if (side == openSide) FloatArray(if (side == TOP || side == BOTTOM) v.w else v.h) { v.m.toFloat() } else edgeCurve(v, side).let { if (openSide >= 0) smoothCurve(it) else it }
+                    if (side == openSide) FloatArray(if (side == TOP || side == BOTTOM) v.w else v.h) { v.m.toFloat() } else edgeCurve(v, side).let { c ->
+                        if (openSide < 0) c else smoothCurve(if (side == (openSide + 2) % 4) withoutBlock(v, side, c) else c)
+                    }
                 }
                 val m = v.m
                 val far = floatArrayOf(0f, v.ana.w - 1f, v.ana.h - 1f, 0f)

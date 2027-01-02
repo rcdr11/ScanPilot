@@ -23,6 +23,9 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -64,12 +67,14 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -141,7 +146,7 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
-private val cameraModes = listOf(ScanMode.WHITEBOARD, ScanMode.BOOK, ScanMode.DOCUMENT, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
+private val cameraModes = listOf(ScanMode.AUTO, ScanMode.DOCUMENT, ScanMode.BOOK, ScanMode.WHITEBOARD, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
 
 /** Breite der Bedienspalten neben dem Kamerabild im Querformat. */
 private val SIDE_WIDTH = 148.dp
@@ -163,6 +168,12 @@ fun ScanScreen(
     val saving by vm.saving.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    // Beim Umblättern und Zuschneiden berührt lange niemand den Bildschirm; er soll trotzdem nicht ausgehen.
+    val screen = LocalView.current
+    DisposableEffect(screen) {
+        screen.keepScreenOn = true
+        onDispose { screen.keepScreenOn = false }
+    }
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         if (uris.isNotEmpty()) vm.addGallery(uris) else if (startWithGallery && vm.shots.value.isEmpty()) onClose()
     }
@@ -409,6 +420,9 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
             modifier = modifier,
         )
     }
+    // Zwischen zwei Analysebildern gleitet der Rahmen, statt zu springen.
+    val shownQuad = liveQuad ?: Quad.INSET
+    val corners = shownQuad.points.map { animateOffsetAsState(Offset(it.x, it.y), tween(140, easing = LinearEasing), label = "Ecke") }
     val viewfinder = @Composable { modifier: Modifier ->
         Box(
             modifier.pointerInput(Unit) { detectTapGestures { vm.autoStarted.value = true } },
@@ -418,8 +432,8 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                 AndroidView({ previewView }, Modifier.fillMaxSize())
                 Canvas(Modifier.fillMaxSize()) {
                     val rect = fitRect(size.width, size.height, frameAspect)
-                    if (!qrMode) liveQuad?.let { q ->
-                        val pts = q.points.map { Offset(rect.left + it.x * rect.width, rect.top + it.y * rect.height) }
+                    if (!qrMode && liveQuad != null) {
+                        val pts = corners.map { it.value }.map { Offset(rect.left + it.x * rect.width, rect.top + it.y * rect.height) }
                         val path = Path().apply {
                             moveTo(pts[0].x, pts[0].y)
                             pts.drop(1).forEach { lineTo(it.x, it.y) }
@@ -657,6 +671,19 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
         )
     }
 
+    val splitChip = @Composable { modifier: Modifier ->
+        if (vm.mode.value == ScanMode.AUTO && !shot.detecting) {
+            FilterChip(
+                selected = shot.spread,
+                onClick = { vm.setSpread(shot.id, !shot.spread) },
+                label = { Text(if (shot.spread) "Doppelseite teilen" else "Einzelseite", maxLines = 1) },
+                leadingIcon = { Icon(if (shot.spread) Icons.AutoMirrored.Filled.MenuBook else Icons.Default.Description, null, Modifier.size(18.dp)) },
+                modifier = modifier,
+            )
+        }
+    }
+    val pageCount = shots.sumOf { if (it.spread) 2 else 1 }
+
     if (isLandscape()) {
         // Quer: Bild über die volle Höhe, Seitenleiste links und Aktionen rechts daneben.
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -691,6 +718,7 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
+                    splitChip(Modifier)
                     Spacer(Modifier.weight(1f))
                     if (allowMore) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -745,7 +773,7 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
                             Icon(Icons.Default.Crop, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             // Aus Buch und Ausweis entstehen mehr oder weniger Seiten als Aufnahmen.
-                            Text(if (shots.size == 1 || vm.mode.value == ScanMode.BOOK || vm.mode.value == ScanMode.ID_CARD) "Speichern" else "${shots.size} Seiten speichern")
+                            Text(if (pageCount == 1 || vm.mode.value == ScanMode.BOOK || vm.mode.value == ScanMode.ID_CARD) "Speichern" else "$pageCount Seiten speichern")
                         }
                     }
                 }
@@ -760,6 +788,7 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            splitChip(Modifier.padding(horizontal = 16.dp))
             CropEditor(
                 bitmap = shot.preview,
                 quad = shot.quad,

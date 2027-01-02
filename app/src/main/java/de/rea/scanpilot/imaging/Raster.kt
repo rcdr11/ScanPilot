@@ -44,6 +44,13 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
         return argb(r, g, bl)
     }
 
+    /** Mittlere Farbe (Median je Kanal); bei einer Textseite die des Papiers. */
+    fun tone(): Int {
+        val hist = Array(3) { IntArray(256) }
+        for (c in px) { hist[0][red(c)]++; hist[1][green(c)]++; hist[2][blue(c)]++ }
+        return argb(median(hist[0], px.size), median(hist[1], px.size), median(hist[2], px.size))
+    }
+
     private val overview by lazy { shrink(OVERVIEW) }
 
     /** Flächentreu auf höchstens [maxSide] verkleinern (Mittelung statt Abtastung, damit nichts flimmert). */
@@ -117,6 +124,12 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
             }).rotated(rotation)
         }
 
+        fun median(hist: IntArray, n: Int): Int {
+            var seen = 0
+            for (v in hist.indices) { seen += hist[v]; if (seen * 2 > n) return v }
+            return hist.size - 1
+        }
+
         fun red(c: Int) = (c shr 16) and 0xFF
         fun green(c: Int) = (c shr 8) and 0xFF
         fun blue(c: Int) = c and 0xFF
@@ -144,6 +157,16 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
             // Farbton: Abstand zu Rot höchstens etwa 24 Grad.
             return abs(g - b) * 100 < (hi - lo) * 40
         }
+
+        /** Farbe unter neutralem Licht: [paper] ist, was das leere Papier im selben Licht zeigt. */
+        fun balanced(c: Int, paper: Int): Int {
+            val top = max(red(paper), max(green(paper), blue(paper))).coerceAtLeast(1)
+            fun scale(v: Int, white: Int) = min(255, v * top / max(white, top / 3).coerceAtLeast(1))
+            return argb(scale(red(c), red(paper)), scale(green(c), green(paper)), scale(blue(c), blue(paper)))
+        }
+
+        /** Hautton, gemessen an der Papierfarbe: Im blauen Tageslicht wirkt Haut sonst grau, im Lampenlicht Papier rötlich. */
+        fun isSkin(c: Int, paper: Int) = isSkin(balanced(c, paper))
     }
 }
 

@@ -8,7 +8,10 @@ import de.rea.scanpilot.AppContainer
 import de.rea.scanpilot.data.ScanMode
 import de.rea.scanpilot.imaging.BitmapIO
 import de.rea.scanpilot.imaging.DocumentDetector
+import de.rea.scanpilot.imaging.PageFlattener
 import de.rea.scanpilot.imaging.Quad
+import de.rea.scanpilot.imaging.QuadTracker
+import de.rea.scanpilot.imaging.Raster
 import de.rea.scanpilot.ui.common.userText
 import java.io.File
 import java.util.UUID
@@ -31,6 +34,8 @@ data class Shot(
     val quad: Quad,
     /** true, solange die Ecken noch automatisch ermittelt werden. */
     val detecting: Boolean = false,
+    /** Buch-Doppelseite: Beim Speichern entstehen daraus zwei Seiten. */
+    val spread: Boolean = false,
 )
 
 enum class ScanPhase { CAMERA, REVIEW }
@@ -89,7 +94,7 @@ class ScanViewModel(
 
     private val captureDir = File(c.repository.exportDir.parentFile, "capture").apply { mkdirs() }
     private var steadySince = 0L
-    private var lastQuad: Quad? = null
+    private val tracker = QuadTracker()
     private var armed = true
     var capturing = false
         private set
@@ -106,15 +111,14 @@ class ScanViewModel(
 
     /** Wird für jedes Analysebild aufgerufen (Hintergrund-Thread). */
     fun onFrame(quad: Quad?) {
-        liveQuad.value = quad
         val now = System.currentTimeMillis()
-        val previous = lastQuad
-        lastQuad = quad
-        if (quad == null || previous == null || quad.maxDistance(previous) > 0.03f) {
+        val state = tracker.update(quad)
+        liveQuad.value = tracker.shown
+        // Erst nach deutlicher Bewegung oder Verlust des Dokuments erneut automatisch auslösen.
+        if (state == QuadTracker.State.LOST || state == QuadTracker.State.JUMPED) armed = true
+        if (state != QuadTracker.State.STEADY) {
             steadySince = now
             steadyProgress.value = 0f
-            // Erst nach deutlicher Bewegung oder Verlust des Dokuments erneut automatisch auslösen.
-            if (quad == null || (previous != null && quad.maxDistance(previous) > 0.08f)) armed = true
             return
         }
         if (!autoCapture.value || !autoStarted.value || !armed || capturing || phase.value != ScanPhase.CAMERA) {
@@ -176,9 +180,11 @@ class ScanViewModel(
             shots.update { it + Shot(id, uri, preview, hint ?: Quad.INSET, detecting = true) }
             // Auf dem eigentlichen Foto erneut erkennen – genauer als das Live-Vorschaubild.
             viewModelScope.launch {
-                val detected = withContext(Dispatchers.Default) { DocumentDetector.detect(preview) }
-                val quad = detected ?: hint ?: if (uri.scheme == "file") Quad.INSET else Quad.FULL
-                shots.update { list -> list.map { if (it.id == id) it.copy(quad = quad, detecting = false) else it } }
+                val (quad, spread) = withContext(Dispatchers.Default) {
+                    val quad = DocumentDetector.detect(preview) ?: hint ?: if (uri.scheme == "file") Quad.INSET else Quad.FULL
+                    quad to isSpread(preview, quad)
+                }
+                shots.update { list -> list.map { if (it.id == id) it.copy(quad = quad, spread = spread, detecting = false) else it } }
             }
         }
     }
@@ -188,8 +194,21 @@ class ScanViewModel(
     fun redetect(id: String) = viewModelScope.launch {
         val shot = shots.value.find { it.id == id } ?: return@launch
         val quad = withContext(Dispatchers.Default) { DocumentDetector.detect(shot.preview) }
-        if (quad == null) _events.emit(ScanEvent.Message("Keine Dokumentkanten gefunden")) else setQuad(id, quad)
+        if (quad == null) {
+            _events.emit(ScanEvent.Message("Keine Dokumentkanten gefunden"))
+            return@launch
+        }
+        val spread = withContext(Dispatchers.Default) { isSpread(shot.preview, quad) }
+        shots.update { list -> list.map { if (it.id == id) it.copy(quad = quad, spread = spread) else it } }
     }
+
+    private fun isSpread(photo: Bitmap, quad: Quad) = when (mode.value) {
+        ScanMode.BOOK -> true
+        ScanMode.AUTO -> PageFlattener.isSpread(Raster(photo), quad)
+        else -> false
+    }
+
+    fun setSpread(id: String, spread: Boolean) = shots.update { list -> list.map { if (it.id == id) it.copy(spread = spread) else it } }
 
     fun remove(id: String) {
         shots.update { list -> list.filterNot { it.id == id } }
@@ -209,7 +228,7 @@ class ScanViewModel(
             val list = shots.first { all -> all.none { it.detecting } }
             val pages = withContext(Dispatchers.Default) {
                 list.flatMapIndexed { i, shot ->
-                    c.repository.flattenShot(shot.source, shot.quad, mode.value).mapIndexed { k, page ->
+                    c.repository.flattenShot(shot.source, shot.quad, mode.value, shot.spread).mapIndexed { k, page ->
                         val out = File(captureDir, "page_${System.currentTimeMillis()}_${i}_$k.jpg")
                         BitmapIO.saveJpeg(page, out, 95)
                         page.recycle()

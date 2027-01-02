@@ -8,6 +8,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class ScanMode(val label: String) {
+    /** Erkennt bei jeder Aufnahme selbst, ob es ein Blatt oder eine Buch-Doppelseite ist. */
+    AUTO("Automatik"),
     DOCUMENT("Dokument"),
     WHITEBOARD("Whiteboard"),
     BOOK("Buch"),

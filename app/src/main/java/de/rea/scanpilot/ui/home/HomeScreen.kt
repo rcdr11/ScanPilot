@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.MergeType
 import androidx.compose.material.icons.automirrored.filled.TextSnippet
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -350,14 +351,15 @@ fun HomeScreen(
                     showSheet = false
                     onScan(mode, false, vm.openFolder)
                 }
-                SheetItem(Icons.Default.Description, "Dokument", "Mehrseitig, mit Kantenerkennung und Auto-Aufnahme") { scan(ScanMode.DOCUMENT) }
+                SheetItem(Icons.Default.AutoAwesome, "Automatik", "Erkennt selbst, ob Blatt oder Buch, und teilt Doppelseiten") { scan(ScanMode.AUTO) }
+                SheetItem(Icons.Default.Description, "Dokument", "Jede Aufnahme bleibt eine Seite") { scan(ScanMode.DOCUMENT) }
                 SheetItem(Icons.Default.Dashboard, "Whiteboard", "Spiegelungen und Schatten entfernen, Farben verstärken") { scan(ScanMode.WHITEBOARD) }
-                SheetItem(Icons.AutoMirrored.Filled.MenuBook, "Buch", "Doppelseiten automatisch in zwei Seiten teilen") { scan(ScanMode.BOOK) }
+                SheetItem(Icons.AutoMirrored.Filled.MenuBook, "Buch", "Jede Doppelseite in zwei Seiten teilen") { scan(ScanMode.BOOK) }
                 SheetItem(Icons.Default.Badge, "Ausweis", "Vorder- und Rückseite auf einer A4-Seite") { scan(ScanMode.ID_CARD) }
                 SheetItem(Icons.Default.ContactPage, "Visitenkarte", "Kontaktdaten erkennen und speichern") { scan(ScanMode.BUSINESS_CARD) }
                 SheetItem(Icons.Default.Image, "Fotos importieren", "Bilder aus der Galerie zuschneiden und als Dokument speichern") {
                     showSheet = false
-                    onScan(ScanMode.DOCUMENT, true, vm.openFolder)
+                    onScan(ScanMode.AUTO, true, vm.openFolder)
                 }
                 SheetItem(Icons.Default.PictureAsPdf, "PDF importieren", "Vorhandenes PDF bearbeiten, durchsuchbar machen, unterschreiben") {
                     showSheet = false

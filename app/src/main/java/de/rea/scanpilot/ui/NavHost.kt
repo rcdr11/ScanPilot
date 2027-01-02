@@ -58,7 +58,7 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
         composable(
             "scan?mode={mode}&doc={doc}&gallery={gallery}&folder={folder}",
             listOf(
-                navArgument("mode") { type = NavType.StringType; defaultValue = ScanMode.DOCUMENT.name },
+                navArgument("mode") { type = NavType.StringType; defaultValue = ScanMode.AUTO.name },
                 navArgument("doc") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("folder") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("gallery") { type = NavType.BoolType; defaultValue = false },
@@ -67,7 +67,7 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
             val args = entry.arguments!!
             val targetDoc = args.getString("doc")
             ScanScreen(
-                initialMode = runCatching { ScanMode.valueOf(args.getString("mode")!!) }.getOrDefault(ScanMode.DOCUMENT),
+                initialMode = runCatching { ScanMode.valueOf(args.getString("mode")!!) }.getOrDefault(ScanMode.AUTO),
                 targetDocId = targetDoc,
                 folder = args.getString("folder"),
                 startWithGallery = args.getBoolean("gallery"),

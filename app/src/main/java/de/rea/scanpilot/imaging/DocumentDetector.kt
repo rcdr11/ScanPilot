@@ -55,6 +55,8 @@ data class Quad(val tl: Pt, val tr: Pt, val br: Pt, val bl: Pt) {
  */
 object DocumentDetector {
     const val WORK = 256
+    /** Auflösung, in der die gefundenen Ecken nachgezogen werden. */
+    private const val FINE = 1000
     private const val MIN_CONTRAST = 40.0
     private const val MIN_EDGE = 60
     private val THRESHOLD_FACTORS = listOf(1f, 0.6f, 0.8f, 1.2f)
@@ -76,7 +78,7 @@ object DocumentDetector {
         val learned = byColor(small, seed)
             .filter { q -> planes.maxOf { edgeSupport(q, it, w, h) } > 0.4f }
         val found = best(listOfNotNull(first) + learned, planes, w, h) ?: return null
-        return normalized(refine(order(found), planes, purity(small), w, h), w, h)
+        return PageFlattener.refine(image.shrink(FINE), normalized(refine(order(found), planes, purity(small), w, h), w, h))
     }
 
     /** Nur nach Helligkeit, für Graustufenbilder. */

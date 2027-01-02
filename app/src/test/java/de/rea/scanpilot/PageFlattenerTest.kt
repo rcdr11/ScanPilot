@@ -132,13 +132,80 @@ class PageFlattenerTest {
             val base = if (y % 40 in 10..13 && x % 12 < 8 && x in 60..540) 0.2f else 1f
             Raster.argb(((90 + 135 * t) * base).toInt(), ((105 + 115 * t) * base).toInt(), ((125 + 90 * t) * base).toInt())
         })
-        val out = Illumination.normalize(flat)
+        val out = Illumination.normalize(flat).px
         for ((x, y) in listOf(100 to 107, 300 to 187, 500 to 27, 500 to 707, 60 to 700)) {
             assertTrue("Papier bei $x,$y nicht weiß", Raster.luma(out[y * 600 + x]) > 240)
         }
         for ((x, y) in listOf(99 to 92, 303 to 172, 483 to 692)) {
             assertTrue("Schrift bei $x,$y verschwunden: ${Raster.luma(out[y * 600 + x])}", Raster.luma(out[y * 600 + x]) < 120)
         }
+    }
+
+    /** Zeilenweise Seite: [ground] liefert den Grund, kurze Wörter in [print] liegen darauf. */
+    private fun printed(ground: (Int, Int) -> Int, print: Int) = Raster(800, 1100, IntArray(800 * 1100) { i ->
+        val x = i % 800
+        val y = i / 800
+        if (x in 120..680 && y in 800..1000 && y % 40 < 5 && x % 30 < 20) print else ground(x, y)
+    })
+
+    private fun at(px: IntArray, x: Int, y: Int) = px[y * 800 + x]
+
+    @Test
+    fun colouredCoverKeepsColourBarsAndWhiteText() {
+        val blue = Raster.argb(150, 185, 222)
+        val page = printed({ x, y -> if (x in 150..650 && y in 300..420) Raster.argb(40, 42, 45) else blue }, Raster.argb(215, 232, 250))
+        val out = Illumination.normalize(page).px
+        val cover = at(out, 400, 600)
+        assertTrue("Umschlag ausgebleicht: ${Raster.red(cover)}", Raster.red(cover) < 215)
+        assertTrue("Umschlag nicht mehr blau", Raster.blue(cover) > Raster.red(cover) + 10)
+        assertTrue("Balken aufgehellt", Raster.luma(at(out, 400, 360)) < 70)
+        assertTrue("Helle Schrift weg", Raster.luma(at(out, 130, 842)) > Raster.luma(cover) + 20)
+    }
+
+    @Test
+    fun tintedTableRowsStayVisibleOnWhitePaper() {
+        val row = Raster.argb(190, 208, 222)
+        val page = printed({ x, y -> if (x in 100..700 && y in 200..700 && (y / 50) % 2 == 0) row else Raster.argb(225, 225, 225) }, ink)
+        val out = Illumination.normalize(page).px
+        assertTrue("Papier nicht weiß", Raster.luma(at(out, 400, 275)) > 245)
+        assertTrue("Tabellenzeile verschwunden: ${Raster.red(at(out, 400, 325))}", Raster.red(at(out, 400, 325)) < 232)
+    }
+
+    private fun textRows(x: Int, y: Int) = y % 24 in 0..5 && x % 23 < 16
+
+    @Test
+    fun automaticModeTellsBookFromSheet() {
+        val open = Raster(1400, 1000, IntArray(1400 * 1000) { i ->
+            val x = i % 1400
+            val y = i / 1400
+            when {
+                x < 100 || x >= 1300 || y < 100 || y >= 900 -> wood
+                abs(x - 705) < 4 -> Raster.argb(140, 138, 135)
+                y in 180..820 && (x in 170..630 || x in 780..1230) && textRows(x, y) -> ink
+                else -> paper
+            }
+        })
+        assertTrue("Doppelseite nicht erkannt", PageFlattener.isSpread(open, bookQuad))
+        assertTrue("Quer liegende Doppelseite nicht erkannt", PageFlattener.isSpread(open.rotated(90), bookQuad.rotated(90)))
+
+        // Brief, in der Mitte gefaltet: Der Knick läuft in Zeilenrichtung.
+        fun letter(fold: Boolean) = Raster(w, h, IntArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            when {
+                x < 100 || x >= 800 || y < 100 || y >= 1100 -> wood
+                fold && abs(y - 600) < 4 -> Raster.argb(140, 138, 135)
+                x in 170..730 && y in 180..1020 && textRows(x, y) -> ink
+                else -> paper
+            }
+        })
+        assertTrue("Gefalteter Brief für ein Buch gehalten", !PageFlattener.isSpread(letter(true), quad))
+        assertTrue("Brief für ein Buch gehalten", !PageFlattener.isSpread(letter(false), quad))
+        assertTrue("Querblatt für ein Buch gehalten", !PageFlattener.isSpread(Raster(1400, 1000, IntArray(1400 * 1000) { i ->
+            val x = i % 1400
+            val y = i / 1400
+            if (x < 100 || x >= 1300 || y < 100 || y >= 900) wood else if (x in 170..1230 && y in 180..820 && textRows(x, y)) ink else paper
+        }), bookQuad))
     }
 
     @Test

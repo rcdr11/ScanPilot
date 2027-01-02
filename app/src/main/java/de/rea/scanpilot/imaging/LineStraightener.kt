@@ -13,9 +13,29 @@ import kotlin.math.sqrt
 internal object LineStraightener {
     private const val COLS = 26
     private const val MAX_SHIFT = 4
+    /** So viel deutlicher müssen sich die Zeilen danach trennen, sonst bleibt die Seite, wie sie ist. */
+    private const val MIN_GAIN = 1.08f
 
     /** Verschiebung relativ zur Seitenhöhe auf einem Gitter aus [cols]×[rows] Stützstellen (Zellmitten). */
     class Field(private val cols: Int, private val rows: Int, val d: FloatArray) {
+        /** Gleitend gemittelt: [r] Spalten und halb so viele Zeilen zu jeder Seite. */
+        fun smoothed(r: Int): Field {
+            val out = FloatArray(d.size)
+            for (y in 0 until rows) for (x in 0 until cols) {
+                var s = 0f
+                var n = 0f
+                for (dy in -r / 2..r / 2) for (dx in -r..r) {
+                    val xx = x + dx
+                    val yy = y + dy
+                    if (xx !in 0 until cols || yy !in 0 until rows) continue
+                    val k = (1 - abs(dx) / (r + 1f)) * (1 - abs(dy) / (r / 2 + 1f))
+                    s += k * d[yy * cols + xx]; n += k
+                }
+                out[y * cols + x] = s / n
+            }
+            return Field(cols, rows, out)
+        }
+
         fun at(u: Float, v: Float): Float {
             val x = (u * cols - 0.5f).coerceIn(0f, cols - 1f)
             val y = (v * rows - 0.5f).coerceIn(0f, rows - 1f)
@@ -46,8 +66,15 @@ internal object LineStraightener {
             val e = lineEnergy(ink, w, h, field)
             if (e > best) { best = e; result = field }
         }
-        // Nur anwenden, wenn die Zeilen dadurch messbar gerader werden.
-        return result?.takeIf { best > before * 1.03f }
+        val found = result ?: return null
+        // Die glatteste Verformung nehmen, die fast so viel bringt: Ein Blatt wellt sich großräumig. Was nur an einer
+        // kleinen Stelle „hilft", verbiegt dort schräg Gedrucktes, Kästen oder Logos.
+        for (r in listOf(8, 5, 3, 2)) {
+            val smooth = found.smoothed(r)
+            val e = lineEnergy(ink, w, h, smooth)
+            if (e - before >= (best - before) * 0.8f) return smooth.takeIf { e > before * MIN_GAIN }
+        }
+        return found.takeIf { best > before * MIN_GAIN }
     }
 
     /** Liegen die Textzeilen senkrecht im Bild (quer fotografiert)? Nur bei klarem Befund. */
