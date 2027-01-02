@@ -75,6 +75,29 @@ class PageFlattenerTest {
         assertTrue("Finger noch da: ${skinShare(with)}", skinShare(with) < 0.0004f)
     }
 
+    @Test
+    fun textBesideTheFingerAndTheTintBelowItStay() {
+        // Farbige Tabellenzeile, darin Buchstaben (je 8 x 20) bis dicht an die Fingerkuppe heran
+        val tint = Raster.argb(170, 195, 222)
+        fun page(finger: Boolean) = Raster(w, h, IntArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            when {
+                finger && hypot((x - 800f) / 90f, (y - 600f) / 40f) < 1 -> skin
+                x < 100 || x >= 800 || y < 100 || y >= 1100 -> wood
+                y in 590..609 && x in 560..701 && (x - 560) % 14 < 8 -> ink
+                y in 540..660 -> tint
+                else -> paper
+            }
+        })
+        val clean = PageFlattener.flatten(page(false), quad, 1200)
+        val healed = PageFlattener.flatten(page(true), quad, 1200)
+        fun inkAt(p: Raster) = (0 until p.px.size).count { Raster.luma(p.px[it]) < 110 && it % p.w > p.w * 0.6f && it % p.w < p.w * 0.9f }
+        assertTrue("Schrift fehlt: ${inkAt(healed)} von ${inkAt(clean)}", inkAt(healed) > inkAt(clean) * 0.95f)
+        val under = healed.px[healed.h / 2 * healed.w + (healed.w * 0.94f).toInt()]
+        assertTrue("Farbton unter dem Finger fehlt", Raster.blue(under) - Raster.red(under) in 35..70)
+    }
+
     /** Aufgeschlagenes Buch mit dunklem Falz; die linke Seite trägt [ink]-Balken oben, die rechte unten. */
     private fun book() = Raster(1400, 1000, IntArray(1400 * 1000) { i ->
         val x = i % 1400

@@ -382,7 +382,7 @@ object PageFlattener {
         val a = v.ana
         val across = side == TOP || side == BOTTOM
         val length = curve.size
-        val depth = ((if (across) v.h else v.w) * 0.2f).toInt()
+        val depth = ((if (across) v.h else v.w) * 0.13f).toInt()
         val lum = blur(IntArray(a.px.size) { Raster.luma(a.px[it]) }, a.w, a.h, 1)
         fun at(i: Int, d: Int) = lum[when (side) {
             TOP -> d * a.w + v.m + i
@@ -393,22 +393,27 @@ object PageFlattener {
         fun step(i: Int, d: Int): Float { val inner = at(i, d + 2); return (inner - at(i, d - 2)) / max(30f, inner.toFloat()) }
         var best = curve
         var from = curve
-        repeat(4) {
+        repeat(8) {
+            // Der Block ist oft nur auf einem Teil der Länge zu sehen: Zustand 0 bleibt auf der bisherigen Kante liegen.
             val path = bestPath(length, depth, 0.4f) { i, k ->
-                val d = from[i].toInt() + 3 + k
-                if (d >= v.m + depth) -1f else step(i, d).coerceIn(-0.1f, 0.25f) * 8
+                val d = from[i].toInt() + 2 + k
+                if (k == 0) 0f else if (d >= v.m + depth) -1f else (step(i, d) - 0.04f).coerceIn(-0.1f, 0.25f) * 8
             }
-            val edge = FloatArray(length) { from[it].toInt() + 3f + path[it] }
-            if ((0 until length).count { step(it, edge[it].toInt()) > 0.05f } < length * 0.7f) return best
-            val width = (0 until length).map { edge[it] - curve[it] }.sorted()[length / 4].toInt()
-            // Mittlerer Querschnitt hinter der Kante: dunkler als die Seite und mit Linien durchzogen
-            val profile = FloatArray(max(0, width)) { j -> (0 until length).sumOf { at(it, edge[it].toInt() - 1 - j).toDouble() }.toFloat() / length }
-            val page = (0 until length).sumOf { at(it, edge[it].toInt() + 4).toDouble() }.toFloat() / length
-            if (width >= 5) {
-                val lines = (1 until width).sumOf { abs(profile[it] - profile[it - 1]).toDouble() } - (profile.max() - profile.min())
-                if (profile.average() < page * 0.95f && lines > page * 0.012f) best = edge
-            }
+            val edge = FloatArray(length) { if (path[it] == 0) from[it] else from[it].toInt() + 2f + path[it] }
+            val moved = (0 until length).filter { path[it] > 0 }
+            if (moved.size < length * 0.15f || moved.count { step(it, edge[it].toInt()) > 0.05f } < moved.size * 0.7f) return best
             from = edge
+            val rows = (0 until length).filter { edge[it] - curve[it] >= 5 }
+            if (rows.size < length * 0.15f) return@repeat
+            val width = rows.map { edge[it] - curve[it] }.sorted()[rows.size / 4].toInt()
+            // Mittlerer Querschnitt hinter der Kante: dunkler als die Seite und mit Linien durchzogen
+            val profile = FloatArray(width) { j -> rows.sumOf { at(it, edge[it].toInt() - 1 - j).toDouble() }.toFloat() / rows.size }
+            val page = rows.sumOf { at(it, edge[it].toInt() + 4).toDouble() }.toFloat() / rows.size
+            // Im Schatten einer Hand ist auch das Blatt dahinter noch dunkel; ohne deutliche Linien ist das keine Kante.
+            val inside = rows.map { at(it, v.m + 2 * depth) }.sorted()[rows.size * 3 / 4]
+            val lines = (1 until width).sumOf { abs(profile[it] - profile[it - 1]).toDouble() } - (profile.max() - profile.min())
+            val dips = (1 until width - 1).count { profile[it] < profile[it - 1] && profile[it] <= profile[it + 1] }
+            if (dips >= 3 || page > inside * 0.8f && profile.average() < page * 0.95f && lines > page * 0.012f) best = edge
         }
         return best
     }

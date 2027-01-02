@@ -158,6 +158,14 @@ class Raster(val w: Int, val h: Int, val px: IntArray) {
             return abs(g - b) * 100 < (hi - lo) * 40
         }
 
+        /** Schwacher Hautton, wie am Rand eines Fingers, wo sich Haut und Papier mischen. */
+        fun isReddish(c: Int): Boolean {
+            val r = red(c)
+            val hi = max(r, max(green(c), blue(c)))
+            val lo = min(r, min(green(c), blue(c)))
+            return r == hi && (hi - lo) * 100 >= hi * 9 && abs(green(c) - blue(c)) * 100 < (hi - lo) * 65
+        }
+
         /** Farbe unter neutralem Licht: [paper] ist, was das leere Papier im selben Licht zeigt. */
         fun balanced(c: Int, paper: Int): Int {
             val top = max(red(paper), max(green(paper), blue(paper))).coerceAtLeast(1)
