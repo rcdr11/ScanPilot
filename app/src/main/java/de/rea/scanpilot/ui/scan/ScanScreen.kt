@@ -676,7 +676,7 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
             FilterChip(
                 selected = shot.spread,
                 onClick = { vm.setSpread(shot.id, !shot.spread) },
-                label = { Text(if (shot.spread) "Doppelseite teilen" else "Einzelseite", maxLines = 1) },
+                label = { Text(if (shot.spread) "Doppelseite" else "Einzelseite", maxLines = 1) },
                 leadingIcon = { Icon(if (shot.spread) Icons.AutoMirrored.Filled.MenuBook else Icons.Default.Description, null, Modifier.size(18.dp)) },
                 modifier = modifier,
             )
@@ -718,7 +718,7 @@ private fun ReviewPhase(vm: ScanViewModel, onBack: () -> Unit, onMore: () -> Uni
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
-                    splitChip(Modifier)
+                    splitChip(Modifier.padding(horizontal = 8.dp))
                     Spacer(Modifier.weight(1f))
                     if (allowMore) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

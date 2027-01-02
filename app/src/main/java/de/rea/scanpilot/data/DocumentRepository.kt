@@ -493,7 +493,7 @@ class DocumentRepository(
 
     private fun defaultTitle(mode: ScanMode): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.GERMANY).format(Date())
-        return "${mode.label} $stamp"
+        return "${if (mode == ScanMode.AUTO) "Scan" else mode.label} $stamp"
     }
 
     private fun displayName(uri: Uri): String? = runCatching {
