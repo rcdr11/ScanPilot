@@ -2,7 +2,7 @@ ScanPilot macht aus der Handykamera einen Dokumentenscanner. Scannen, Texterkenn
 
 <b>Scannen</b>
 * Kantenerkennung im Kamerabild, automatische Aufnahme, Entzerrung und Zuschnitt
-* Modi für Dokument, Whiteboard, Buch, Ausweis und Visitenkarte
+* Automatik erkennt Blätter und Buch-Doppelseiten selbst; dazu Modi für Dokument, Whiteboard, Buch, Ausweis und Visitenkarte
 * Filter für Farbe, Graustufen, Schwarzweiß und Whiteboard
 * Fotos und PDFs importieren, QR-Codes lesen
 

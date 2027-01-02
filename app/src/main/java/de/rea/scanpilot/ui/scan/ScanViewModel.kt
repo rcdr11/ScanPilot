@@ -95,6 +95,7 @@ class ScanViewModel(
     private val captureDir = File(c.repository.exportDir.parentFile, "capture").apply { mkdirs() }
     private var steadySince = 0L
     private val tracker = QuadTracker()
+    private var frameRotation = 0
     private var armed = true
     var capturing = false
         private set
@@ -110,8 +111,11 @@ class ScanViewModel(
     fun newCaptureFile() = File(captureDir, "${UUID.randomUUID()}.jpg")
 
     /** Wird für jedes Analysebild aufgerufen (Hintergrund-Thread). */
-    fun onFrame(quad: Quad?) {
+    /** [rotation]: Lage des Kamerabilds; nach dem Drehen gilt der alte Rahmen nicht mehr. */
+    fun onFrame(quad: Quad?, rotation: Int = frameRotation) {
         val now = System.currentTimeMillis()
+        if (rotation != frameRotation) tracker.reset()
+        frameRotation = rotation
         val state = tracker.update(quad)
         liveQuad.value = tracker.shown
         // Erst nach deutlicher Bewegung oder Verlust des Dokuments erneut automatisch auslösen.

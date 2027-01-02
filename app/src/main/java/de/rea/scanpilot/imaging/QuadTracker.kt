@@ -13,7 +13,18 @@ class QuadTracker {
     private val recent = ArrayDeque<Quad>()
     private var missed = 0
     private var far = 0
+    private var candidate: Quad? = null
     private var following = false
+
+    /** Vergisst den Rahmen, etwa wenn das Handy gedreht wurde und die alten Punkte woanders lägen. */
+    fun reset() {
+        shown = null
+        recent.clear()
+        missed = 0
+        far = 0
+        candidate = null
+        following = false
+    }
 
     fun update(found: Quad?): State {
         val current = shown
@@ -35,8 +46,10 @@ class QuadTracker {
             return State.MOVING
         }
         if (found.maxDistance(current) > JUMP) {
-            // Ein einzelner Ausreißer ist ein Fehler der Erkennung, mehrere nacheinander sind ein neues Blatt.
-            if (++far < CONFIRM) return if (following) State.MOVING else State.STEADY
+            // Ausreißer sind Fehler der Erkennung. Erst wenn mehrere nacheinander zueinander passen, liegt da ein neues Blatt.
+            far = if (candidate?.let { found.maxDistance(it) < JUMP } == true) far + 1 else 1
+            candidate = found
+            if (far < (if (following) CONFIRM_MOVING else CONFIRM)) return if (following) State.MOVING else State.STEADY
             far = 0
             recent.clear()
             recent += found
@@ -47,9 +60,11 @@ class QuadTracker {
         far = 0
         recent += found
         if (recent.size > WINDOW) recent.removeFirst()
-        val target = median()
-        val distance = target.maxDistance(current)
+        val calm = median(WINDOW)
+        val distance = calm.maxDistance(current)
         if (distance > START) following = true else if (distance < STOP) following = false
+        // In Bewegung hinkt der ruhige Mittelwert hinterher; dann zählen nur die letzten Bilder.
+        val target = median(QUICK).takeIf { following && it.maxDistance(calm) > START } ?: calm
         val share = if (following) FOLLOW else CREEP
         fun toward(a: Pt, b: Pt) = Pt(a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share)
         shown = Quad(
@@ -58,8 +73,9 @@ class QuadTracker {
         return if (following) State.MOVING else State.STEADY
     }
 
-    private fun median(): Quad {
-        fun of(pick: (Quad) -> Pt) = Pt(middle(recent.map { pick(it).x }), middle(recent.map { pick(it).y }))
+    private fun median(frames: Int): Quad {
+        val last = recent.takeLast(frames)
+        fun of(pick: (Quad) -> Pt) = Pt(middle(last.map { pick(it).x }), middle(last.map { pick(it).y }))
         return Quad(of { it.tl }, of { it.tr }, of { it.br }, of { it.bl })
     }
 
@@ -67,8 +83,10 @@ class QuadTracker {
 
     private companion object {
         const val WINDOW = 9
+        const val QUICK = 3
         const val PATIENCE = 4
-        const val CONFIRM = 3
+        const val CONFIRM = 6
+        const val CONFIRM_MOVING = 3
         const val JUMP = 0.08f
         /** Ab dieser Abweichung folgt der Rahmen, bis er auf [STOP] herangekommen ist. */
         const val START = 0.022f

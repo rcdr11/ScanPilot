@@ -42,6 +42,14 @@ class QuadTrackerTest {
     }
 
     @Test
+    fun frameKeepsUpWhileMoving() {
+        val tracker = QuadTracker()
+        repeat(10) { tracker.update(page()) }
+        repeat(20) { tracker.update(page(dx = it * 0.01f)) }
+        assertTrue(tracker.shown!!.maxDistance(page(dx = 0.19f)) < 0.05f)
+    }
+
+    @Test
     fun shortDropoutsAndOutliersAreIgnored() {
         val tracker = QuadTracker()
         repeat(10) { tracker.update(page()) }
@@ -56,7 +64,7 @@ class QuadTrackerTest {
     fun removedAndNewSheetAreReported() {
         val tracker = QuadTracker()
         repeat(10) { tracker.update(page()) }
-        val states = List(3) { tracker.update(page(dx = 0.25f)) }
+        val states = List(6) { tracker.update(page(dx = 0.25f)) }
         assertEquals(QuadTracker.State.JUMPED, states.last())
         assertNotNull(tracker.shown)
         repeat(4) { tracker.update(null) }

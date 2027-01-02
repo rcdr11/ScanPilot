@@ -1,17 +1,37 @@
 package de.rea.scanpilot.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Process
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import de.rea.scanpilot.IncomingShare
+import de.rea.scanpilot.container
 import de.rea.scanpilot.data.ScanMode
 import de.rea.scanpilot.ui.assistant.AssistantScreen
 import de.rea.scanpilot.ui.common.CutoutSafe
@@ -28,8 +48,17 @@ import de.rea.scanpilot.ui.text.TextScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
-fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
+fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>, launches: MutableStateFlow<AppLaunch?>) {
     val nav = rememberNavController()
+    val context = LocalContext.current
+    val settings = context.container.settings
+    fun cameraAllowed() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    // Die Kamera-Berechtigung fragt erst der Scan-Bildschirm ab. Ist sie da, hat der Nutzer schon einmal gescannt.
+    fun scanOnLaunch() = settings.current.startWithScan && cameraAllowed()
+    val launch by launches.collectAsState()
+    var homeOccupied by remember { mutableStateOf(false) }
+    // Verdeckt beim Start die Dokumentliste, bis die Kamera da ist, sonst blitzt sie kurz auf.
+    var covered by remember { mutableStateOf(launch != null && scanOnLaunch()) }
     var sharedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     // Nie den Startbildschirm vom Stapel nehmen (sonst bleibt ein leerer Bildschirm).
     val back: () -> Unit = { if (nav.previousBackStackEntry != null) nav.popBackStack() }
@@ -38,7 +67,13 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
     val docArg = navArgument("docId") { type = NavType.StringType }
     val pageArg = navArgument("pageId") { type = NavType.StringType }
 
-    NavHost(navController = nav, startDestination = "home") {
+    NavHost(
+        navController = nav,
+        startDestination = "home",
+        // Beim Öffnen der App ohne Überblendung in die Kamera, sonst wie von Navigation vorgegeben.
+        enterTransition = { if (targetState.isDirectScan) EnterTransition.None else fadeIn(tween(700)) },
+        exitTransition = { if (targetState.isDirectScan) ExitTransition.None else fadeOut(tween(700)) },
+    ) {
         composable("home") {
             CutoutSafe {
                 HomeScreen(
@@ -49,6 +84,7 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
                     },
                     onOpen = { id -> nav.navigate("doc/$id") { launchSingleTop = true } },
                     onSettings = { nav.navigate("settings") },
+                    onOccupied = { homeOccupied = it },
                     onScan = { mode, gallery, folder ->
                         nav.navigate("scan?mode=${mode.name}&gallery=$gallery" + folder?.let { "&folder=" + Uri.encode(it) }.orEmpty())
                     },
@@ -56,14 +92,24 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
             }
         }
         composable(
-            "scan?mode={mode}&doc={doc}&gallery={gallery}&folder={folder}",
+            "scan?mode={mode}&doc={doc}&gallery={gallery}&folder={folder}&direct={direct}",
             listOf(
                 navArgument("mode") { type = NavType.StringType; defaultValue = ScanMode.AUTO.name },
                 navArgument("doc") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("folder") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("gallery") { type = NavType.BoolType; defaultValue = false },
+                navArgument("direct") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
+            LaunchedEffect(Unit) { covered = false }
+            // „Nur dieses Mal“ ist abgelaufen: Android hat die App beendet und stellt jetzt die Kamera wieder her.
+            // Statt beim Öffnen sofort nach der Berechtigung zu fragen, geht es dorthin zurück, wo der Scan begann.
+            val startedIn = rememberSaveable { Process.myPid() }
+            val expired = remember { startedIn != Process.myPid() && !cameraAllowed() }
+            if (expired) {
+                LaunchedEffect(Unit) { back() }
+                return@composable
+            }
             val args = entry.arguments!!
             val targetDoc = args.getString("doc")
             ScanScreen(
@@ -157,4 +203,19 @@ fun ScanPilotNavHost(incoming: MutableStateFlow<IncomingShare?>) {
             }
         }
     }
+
+    if (covered) Box(Modifier.fillMaxSize().background(Color.Black))
+
+    // Nach dem NavHost, damit der Startbildschirm schon auf dem Stapel liegt.
+    LaunchedEffect(launch) {
+        val opened = launch ?: return@LaunchedEffect
+        launches.value = null
+        if (scanOnLaunch() && opened.mayStartScan(nav.currentDestination?.route, homeOccupied)) {
+            nav.navigate("scan?mode=${settings.current.startMode.name}&direct=true") { popUpTo("home") }
+        } else {
+            covered = false
+        }
+    }
 }
+
+private val NavBackStackEntry.isDirectScan: Boolean get() = arguments?.getBoolean("direct") == true

@@ -146,7 +146,8 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
-private val cameraModes = listOf(ScanMode.AUTO, ScanMode.DOCUMENT, ScanMode.BOOK, ScanMode.WHITEBOARD, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
+/** Modi in der Kamera; dieselbe Liste bieten die Einstellungen für den Start der App an. */
+internal val cameraModes = listOf(ScanMode.AUTO, ScanMode.DOCUMENT, ScanMode.BOOK, ScanMode.WHITEBOARD, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
 
 /** Breite der Bedienspalten neben dem Kamerabild im Querformat. */
 private val SIDE_WIDTH = 148.dp
@@ -333,7 +334,7 @@ private fun CameraPhase(vm: ScanViewModel, showModes: Boolean, onClose: () -> Un
                             qr.decode(plane.buffer, plane.rowStride, image.width, image.height)?.let { vm.onQr(it) }
                         } else {
                             val (y, u, v) = image.planes.map { Raster.Plane(it.buffer, it.rowStride, it.pixelStride) }
-                            vm.onFrame(DocumentDetector.detect(Raster.fromCamera(y, u, v, image.width, image.height, rotation, DocumentDetector.WORK)))
+                            vm.onFrame(DocumentDetector.detect(Raster.fromCamera(y, u, v, image.width, image.height, rotation, DocumentDetector.WORK)), rotation)
                         }
                     } catch (_: Exception) {
                         vm.onFrame(null)
