@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** Scan-Modus beim Öffnen der App, solange der Nutzer keinen anderen wählt. */
+private val DEFAULT_START_MODE = ScanMode.DOCUMENT
+
 data class AppSettings(
     val defaultFilter: ScanFilter = ScanFilter.ENHANCED,
     val pageSize: PageSize = PageSize.A4,
@@ -19,6 +22,9 @@ data class AppSettings(
     /** Gewölbte, geknickte Blätter und Buchseiten beim Zuschnitt glatt rechnen. */
     val unbend: Boolean = true,
     val removeFingers: Boolean = true,
+    /** Beim Öffnen der App gleich die Kamera zeigen, sobald sie erlaubt ist. */
+    val startWithScan: Boolean = true,
+    val startMode: ScanMode = DEFAULT_START_MODE,
     val hasApiKey: Boolean = false,
 )
 
@@ -54,6 +60,9 @@ class Settings(context: Context) {
             .putBoolean("autoOcr", next.autoOcr)
             .putBoolean("unbend", next.unbend)
             .putBoolean("removeFingers", next.removeFingers)
+            .putBoolean("startWithScan", next.startWithScan)
+            // Die Vorgabe nicht festschreiben, damit eine spätere Version sie ändern kann.
+            .putString("startMode", next.startMode.takeIf { it != DEFAULT_START_MODE }?.name)
             .apply()
         _state.value = next.copy(hasApiKey = apiKey != null)
     }
@@ -65,6 +74,8 @@ class Settings(context: Context) {
         autoOcr = prefs.getBoolean("autoOcr", true),
         unbend = prefs.getBoolean("unbend", true),
         removeFingers = prefs.getBoolean("removeFingers", true),
+        startWithScan = prefs.getBoolean("startWithScan", true),
+        startMode = enumOr(prefs.getString("startMode", null), DEFAULT_START_MODE),
         hasApiKey = apiKey != null,
     )
 

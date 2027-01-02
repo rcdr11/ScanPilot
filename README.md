@@ -10,6 +10,7 @@ Alle Funktionen sind ohne Abo enthalten.
 | Bereich | Adobe Scan (frei / Premium) | ScanPilot |
 | --- | --- | --- |
 | Scannen | Kantenerkennung, Auto-Aufnahme, Zuschnitt | eigene Kamera (CameraX) mit eigener Live-Kantenerkennung, Auto-Aufnahme nach Antippen bei ruhigem Bild, perspektivischer Entzerrung und Zuschnitt mit Eck- und Kantengriffen – auch nachträglich |
+| Start | – | öffnet auf Wunsch direkt die Kamera im gewählten Modus, sobald die Kamera erlaubt ist (Einstellungen) |
 | Modi | Dokument, Whiteboard, Buch, Ausweis, Visitenkarte | alle fünf; Buch teilt Doppelseiten, Ausweis setzt Vorder-/Rückseite in Originalgröße auf A4 |
 | Filter | Auto-Farbe, Graustufen, Whiteboard, Original …, Helligkeit/Kontrast | eigene Pipeline mit Vorschaubildern: Original, Auto-Farbe, Dokument (Schattenentfernung), Graustufen, Schwarzweiß (adaptiver Schwellwert), Whiteboard; Helligkeit und Kontrast je Seite |
 | Import | Fotos, PDFs | Fotos (Galerie), PDFs (werden gerendert und wie Scans bearbeitbar), „Teilen mit ScanPilot“ aus anderen Apps |

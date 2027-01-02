@@ -52,6 +52,7 @@ import de.rea.scanpilot.container
 import de.rea.scanpilot.imaging.ScanFilter
 import de.rea.scanpilot.pdf.CompressionLevel
 import de.rea.scanpilot.pdf.PageSize
+import de.rea.scanpilot.ui.scan.cameraModes
 import kotlin.math.roundToInt
 
 /** [showAi]: gleich beim API-Schlüssel beginnen, wenn eine KI-Funktion hierher geschickt hat. */
@@ -81,6 +82,20 @@ fun SettingsScreen(showAi: Boolean, onBack: () -> Unit, onSignature: () -> Unit)
         },
     ) { padding ->
         Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(scroll).padding(bottom = 32.dp)) {
+            Section("Beim Öffnen der App")
+            ListItem(
+                headlineContent = { Text("Direkt scannen") },
+                supportingContent = { Text("Öffnet sofort die Kamera, sobald du einmal gescannt und die Kamera erlaubt hast") },
+                trailingContent = { Switch(checked = state.startWithScan, onCheckedChange = { v -> settings.update { it.copy(startWithScan = v) } }) },
+            )
+            if (state.startWithScan) {
+                Text("Scan-Modus beim Öffnen", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
+                cameraModes.forEach { m ->
+                    Choice(m.label, state.startMode == m) { settings.update { it.copy(startMode = m) } }
+                }
+            }
+            HorizontalDivider()
+
             Section("Scannen")
             Text("Standardfilter für neue Dokumente", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
             ScanFilter.entries.forEach { f ->

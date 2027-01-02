@@ -141,7 +141,8 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
-private val cameraModes = listOf(ScanMode.WHITEBOARD, ScanMode.BOOK, ScanMode.DOCUMENT, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
+/** Modi in der Kamera; dieselbe Liste bieten die Einstellungen für den Start der App an. */
+internal val cameraModes = listOf(ScanMode.WHITEBOARD, ScanMode.BOOK, ScanMode.DOCUMENT, ScanMode.ID_CARD, ScanMode.BUSINESS_CARD)
 
 /** Breite der Bedienspalten neben dem Kamerabild im Querformat. */
 private val SIDE_WIDTH = 148.dp

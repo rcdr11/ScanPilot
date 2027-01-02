@@ -118,6 +118,8 @@ fun HomeScreen(
     onSharedImages: (List<Uri>) -> Unit,
     onOpen: (String) -> Unit,
     onSettings: () -> Unit,
+    /** true, solange hier etwas läuft oder ausgewählt ist, das beim Wechsel in die Kamera verloren ginge. */
+    onOccupied: (Boolean) -> Unit,
     onScan: (mode: ScanMode, gallery: Boolean, folder: String?) -> Unit,
 ) {
     val vm = appViewModel { HomeViewModel(it) }
@@ -143,6 +145,7 @@ fun HomeScreen(
         uri?.let { vm.importPdf(it) }
     }
 
+    LaunchedEffect(busy, selection) { onOccupied(busy != null || selection.isNotEmpty()) }
     LaunchedEffect(Unit) {
         vm.events.collect { e ->
             when (e) {
